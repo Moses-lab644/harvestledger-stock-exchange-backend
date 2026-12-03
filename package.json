@@ -1,7 +1,7 @@
 {
   "name": "harvestledger-stock-exchange-backend",
   "version": "1.0.0",
-  "private": "true",
+  "private": true,
   "description": "Supplier Stock Exchange API service",
   "type": "module",
   "scripts": {
