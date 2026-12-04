@@ -22,3 +22,9 @@ npm-debug.log*
 Thumbs.db
 # TypeScript
 *.tsbuildinfo
+# Saved test results and coverage reports
+coverage/
+test-results/
+junit.xml
+*.junit.xml
+.vitest/
