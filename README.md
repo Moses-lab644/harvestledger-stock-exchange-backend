@@ -29,3 +29,5 @@ Expected response:
 - The application supports the `PORT` and `HOST` environment variables.
 - `.gitignore` excludes `.env` and local secret files while permitting `.env.example`.
 - No real credentials or secrets are committed to this repository.
+
+<!-- Baseline verified: .gitignore committed first (746f5b1); npm run dev & GET /health verified -->
