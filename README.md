@@ -1,2 +1,57 @@
 ﻿# HarvestLedger Supplier Stock Exchange
-Initial backend service baseline built with TypeScript, Node.js, Fastify, PostgreSQL, and Vitest. Refer to the project repository for full installation, configuration (`PORT`, `HOST`, `DATABASE_URL`), development, testing, and verification log instructions.
+Backend service baseline for the HarvestLedger Supplier Stock Exchange, built with TypeScript, Node.js, Fastify, PostgreSQL (`pg`), and Vitest.
+## Requirements
+- Node.js 20 or later
+- npm
+- PostgreSQL (optional for this baseline; reserved for upcoming database tasks)
+## Installation
+    npm install
+## Local Configuration & Environment Variables
+Copy `.env.example` to `.env` as a starting template (never commit `.env` or real secrets):
+    cp .env.example .env
+Note that `.env` and `.env.example` are **not automatically loaded** by `npm run dev`. Supply environment variables directly in your shell or pass `--env-file=.env` when running Node.js 20+:
+    PORT=3000 HOST=0.0.0.0 npm run dev
+### Variable Reference
+- `PORT` *(Active)*: TCP port the Fastify HTTP server binds to. Defaults to `3000` when unset.
+- `HOST` *(Active)*: Network interface address the server listens on. Defaults to `0.0.0.0` when unset.
+- `DATABASE_URL` *(Future use only)*: PostgreSQL connection string reserved for upcoming database integration tasks; not read by the current service baseline. The value in `.env.example` (`postgresql://user:password@localhost:5432/harvestledger_dev`) uses placeholder credentials only—replace them locally when database work begins and never commit real credentials.
+## Development Startup
+    npm run dev
+Starts the Fastify server in watch mode via `tsx watch src/server.ts` on `http://0.0.0` by default.
+## Health Check
+Verify the running process with:
+    GET http://localhost:3000/health
+Expected response (`HTTP 200 OK`):
+    {
+      "status": "ok",
+      "service": "harvestledger-exchange-api"
+    }
+## Production Build
+    npm run build
+    npm start
+## Tests & Coverage
+    npm test
+    npm run coverage
+## Verification Log
+### 1. Initial Maintenance Commit Order (`git log --reverse --stat`)
+    746f5b1 chore: add root gitignore
+     .gitignore | 12 ++++++++++++
+     1 file changed, 12 insertions(+)
+    7ae0ab7 feat: create runnable TypeScript Fastify service baseline
+     README.md            | 45 +++++++++++++++++++++++++++++++++++++++++++++
+     package.json         | 28 ++++++++++++++++++++++++++++
+     src/app.ts           | 11 +++++++++++
+     src/server.ts        | 15 +++++++++++++++
+     tests/health.test.ts | 19 +++++++++++++++++++
+     tsconfig.json        | 16 ++++++++++++++++
+     vitest.config.ts     | 12 ++++++++++++
+    dea8ce3 chore: correct package metadata
+     package.json | 18 +++++++++---------
+### 2. Recorded Development Startup & Health Response
+    $ npm run dev
+    > harvestledger-stock-exchange-backend@1.0.0 dev
+    > tsx watch src/server.ts
+    {"level":30,"msg":"Server listening at http://127.0.0.1:3000"}
+    $ curl -i http://localhost:3000/health
+    HTTP/1.1 200 OK
+    {"status":"ok","service":"harvestledger-exchange-api"}
