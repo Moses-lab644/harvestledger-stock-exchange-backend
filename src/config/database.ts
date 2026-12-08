@@ -56,10 +56,17 @@ export function loadDatabaseConfig(
     throw new ConfigError(`DATABASE_URL must include a user, host and database name. ${EXPECTED}`);
   }
 
+  const port = url.port ? Number(url.port) : 5432;
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new ConfigError(
+      `DATABASE_URL has an invalid port. Use a port between 1 and 65535. ${EXPECTED}`,
+    );
+  }
+
   return {
     connectionString: raw,
     host: url.hostname,
-    port: url.port ? Number(url.port) : 5432,
+    port,
     database,
     user,
   };

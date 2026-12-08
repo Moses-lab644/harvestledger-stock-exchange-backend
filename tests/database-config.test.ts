@@ -66,4 +66,16 @@ describe('loadDatabaseConfig', () => {
     expect((error as Error).message).toContain('DATABASE_URL');
     expect((error as Error).message).not.toContain('secret-pass');
   });
+
+  it('rejects port 0 with a ConfigError that names DATABASE_URL and hides the password', () => {
+    let error: unknown;
+    try {
+      loadDatabaseConfig({ DATABASE_URL: 'postgresql://u:secret-pass@localhost:0/db' });
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(ConfigError);
+    expect((error as Error).message).toContain('DATABASE_URL');
+    expect((error as Error).message).not.toContain('secret-pass');
+  });
 });
