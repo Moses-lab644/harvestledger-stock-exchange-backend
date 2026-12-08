@@ -1,0 +1,62 @@
+export interface DatabaseConfig {
+  connectionString: string;
+  host: string;
+  port: number;
+  database: string;
+  user: string;
+}
+
+export class ConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConfigError';
+  }
+}
+
+const EXPECTED = 'Expected postgresql://USER:PASSWORD@HOST:PORT/DATABASE.';
+
+/**
+ * Reads database settings from the given environment. It never connects, and
+ * it is not called on import: startup code decides when to load the config.
+ * Error messages never include the raw DATABASE_URL, which holds a password.
+ */
+export function loadDatabaseConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): DatabaseConfig {
+  const raw = env.DATABASE_URL?.trim();
+  if (!raw) {
+    throw new ConfigError(
+      'Missing required setting DATABASE_URL. Copy .env.example to .env and set it (see docs/local-setup.md).',
+    );
+  }
+
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new ConfigError(`DATABASE_URL is not a valid URL. ${EXPECTED}`);
+  }
+
+  if (url.protocol !== 'postgresql:' && url.protocol !== 'postgres:') {
+    throw new ConfigError(`DATABASE_URL must use the postgresql:// scheme. ${EXPECTED}`);
+  }
+
+  const database = decodeURIComponent(url.pathname.replace(/^\//, ''));
+  const user = decodeURIComponent(url.username);
+  if (!url.hostname || !user || !database) {
+    throw new ConfigError(`DATABASE_URL must include a user, host and database name. ${EXPECTED}`);
+  }
+
+  return {
+    connectionString: raw,
+    host: url.hostname,
+    port: url.port ? Number(url.port) : 5432,
+    database,
+    user,
+  };
+}
+
+/** Safe to log: never includes the password. */
+export function describeDatabaseConfig(config: DatabaseConfig): string {
+  return `${config.user}@${config.host}:${config.port}/${config.database}`;
+}
