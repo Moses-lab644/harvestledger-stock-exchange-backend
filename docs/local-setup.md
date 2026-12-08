@@ -39,6 +39,7 @@ npm run dev      # watch mode
 npm run build    # compile TypeScript to dist/
 npm start        # run the compiled build
 npm test         # run the Vitest suite
+npm run coverage   # run tests with a coverage report (written to coverage/)
 ```
 
 ## Troubleshooting

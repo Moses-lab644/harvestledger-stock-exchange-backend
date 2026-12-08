@@ -41,8 +41,17 @@ export function loadDatabaseConfig(
     throw new ConfigError(`DATABASE_URL must use the postgresql:// scheme. ${EXPECTED}`);
   }
 
-  const database = decodeURIComponent(url.pathname.replace(/^\//, ''));
-  const user = decodeURIComponent(url.username);
+  let database: string;
+  let user: string;
+  try {
+    database = decodeURIComponent(url.pathname.replace(/^\//, ''));
+    user = decodeURIComponent(url.username);
+  } catch {
+    throw new ConfigError(
+      `DATABASE_URL contains malformed percent-encoding in the user or database name. ${EXPECTED}`,
+    );
+  }
+
   if (!url.hostname || !user || !database) {
     throw new ConfigError(`DATABASE_URL must include a user, host and database name. ${EXPECTED}`);
   }

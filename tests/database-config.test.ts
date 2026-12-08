@@ -54,4 +54,16 @@ describe('loadDatabaseConfig', () => {
       'secret-pass',
     );
   });
+
+  it('reports malformed percent-encoding as a ConfigError without leaking the password', () => {
+    let error: unknown;
+    try {
+      loadDatabaseConfig({ DATABASE_URL: 'postgresql://us%zzer:secret-pass@localhost/db' });
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(ConfigError);
+    expect((error as Error).message).toContain('DATABASE_URL');
+    expect((error as Error).message).not.toContain('secret-pass');
+  });
 });
