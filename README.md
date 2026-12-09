@@ -55,3 +55,5 @@ Expected response (`HTTP 200 OK`):
     $ curl -i http://localhost:3000/health
     HTTP/1.1 200 OK
     {"status":"ok","service":"harvestledger-exchange-api"}
+## Architecture
+- [Service Ownership and Bounded Context](docs/architecture/service-ownership-and-boundaries.md): Defines bounded service scope, external integrations, end-to-end data flow, and the Green Valley Produce / Northside Distribution Centre 240-crate vs. 210-crate tomato reconciliation scenario.
