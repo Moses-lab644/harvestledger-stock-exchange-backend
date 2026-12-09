@@ -26,10 +26,11 @@ export const errorResponseSchema = {
     },
   },
 } as const;
-export const createSupplierSnapshotBodySchema = {
+export const createStockSnapshotBodySchema = {
   type: 'object',
   required: [
     'sourceMessageId',
+    'sourceVersion',
     'supplierId',
     'warehouseId',
     'sku',
@@ -40,6 +41,7 @@ export const createSupplierSnapshotBodySchema = {
   additionalProperties: false,
   properties: {
     sourceMessageId: { type: 'string', minLength: 1, maxLength: 128 },
+    sourceVersion: { type: 'string', minLength: 1, maxLength: 64 },
     supplierId: { type: 'string', minLength: 1, maxLength: 64 },
     warehouseId: { type: 'string', minLength: 1, maxLength: 64 },
     sku: { type: 'string', minLength: 1, maxLength: 64 },
@@ -48,11 +50,12 @@ export const createSupplierSnapshotBodySchema = {
     submittedAt: { type: 'string', format: 'date-time' },
   },
 } as const;
-export const supplierSnapshotResponseSchema = {
+export const stockSnapshotResponseSchema = {
   type: 'object',
   required: [
     'snapshotId',
     'sourceMessageId',
+    'sourceVersion',
     'supplierId',
     'warehouseId',
     'sku',
@@ -66,6 +69,7 @@ export const supplierSnapshotResponseSchema = {
   properties: {
     snapshotId: { type: 'string', minLength: 1 },
     sourceMessageId: { type: 'string', minLength: 1 },
+    sourceVersion: { type: 'string', minLength: 1 },
     supplierId: { type: 'string', minLength: 1 },
     warehouseId: { type: 'string', minLength: 1 },
     sku: { type: 'string', minLength: 1 },
@@ -76,15 +80,16 @@ export const supplierSnapshotResponseSchema = {
     createdAt: { type: 'string', format: 'date-time' },
   },
 } as const;
-export const createSupplierSnapshotRouteSchema = {
+export const createStockSnapshotRouteSchema = {
   headers: idempotencyHeadersSchema,
-  body: createSupplierSnapshotBodySchema,
+  body: createStockSnapshotBodySchema,
   response: {
-    200: supplierSnapshotResponseSchema,
-    201: supplierSnapshotResponseSchema,
+    200: stockSnapshotResponseSchema,
+    201: stockSnapshotResponseSchema,
     400: errorResponseSchema,
     404: errorResponseSchema,
     409: errorResponseSchema,
+    415: errorResponseSchema,
     422: errorResponseSchema,
   },
 } as const;
@@ -110,7 +115,7 @@ export const createWarehouseReceiptBodySchema = {
     snapshotId: { type: 'string', minLength: 1, maxLength: 64 },
     sku: { type: 'string', minLength: 1, maxLength: 64 },
     unit: { type: 'string', minLength: 1, maxLength: 32 },
-    receivedQuantity: { type: 'integer', minimum: 0 },
+    receivedQuantity: { type: 'integer', minimum: 1 },
     receivedAt: { type: 'string', format: 'date-time' },
   },
 } as const;
@@ -140,7 +145,7 @@ export const warehouseReceiptResponseSchema = {
     snapshotId: { type: 'string', minLength: 1 },
     sku: { type: 'string', minLength: 1 },
     unit: { type: 'string', minLength: 1 },
-    receivedQuantity: { type: 'integer', minimum: 0 },
+    receivedQuantity: { type: 'integer', minimum: 1 },
     receivedAt: { type: 'string', format: 'date-time' },
     reconciliation: {
       type: 'object',
@@ -155,7 +160,7 @@ export const warehouseReceiptResponseSchema = {
       properties: {
         reconciliationId: { type: 'string', minLength: 1 },
         reportedQuantity: { type: 'integer', minimum: 0 },
-        receivedQuantity: { type: 'integer', minimum: 0 },
+        receivedQuantity: { type: 'integer', minimum: 1 },
         varianceQuantity: { type: 'integer' },
         status: {
           type: 'string',
@@ -175,6 +180,7 @@ export const createWarehouseReceiptRouteSchema = {
     400: errorResponseSchema,
     404: errorResponseSchema,
     409: errorResponseSchema,
+    415: errorResponseSchema,
     422: errorResponseSchema,
   },
 } as const;
