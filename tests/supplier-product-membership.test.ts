@@ -80,6 +80,51 @@ describe('Supplier-Product Membership Contract & Validation', () => {
         "Supplier 'sup_riv_003' is not linked to supply product 'sku_tomato_roma_crate'.",
     });
   });
+  it('keeps distinct supplier-SKU pairs unambiguous even when identifiers contain :: separators', () => {
+    const collisionRegistry = new SupplierProductRegistry(
+      [
+        { supplierId: 'a', name: 'Supplier A', status: 'ACTIVE' },
+        { supplierId: 'a::b', name: 'Supplier A::B', status: 'ACTIVE' },
+      ],
+      [
+        {
+          sku: 'b::c',
+          name: 'Product B::C',
+          defaultUnit: 'crates',
+          status: 'ACTIVE',
+        },
+        {
+          sku: 'c',
+          name: 'Product C',
+          defaultUnit: 'crates',
+          status: 'ACTIVE',
+        },
+      ],
+      [
+        {
+          membershipId: 'spm_sep_01',
+          supplierId: 'a',
+          sku: 'b::c',
+          status: 'ACTIVE',
+        },
+      ]
+    );
+    expect(collisionRegistry.validateReceiptMembership('a', 'b::c')).toEqual({
+      valid: true,
+      membership: {
+        membershipId: 'spm_sep_01',
+        supplierId: 'a',
+        sku: 'b::c',
+        status: 'ACTIVE',
+      },
+    });
+    expect(collisionRegistry.validateReceiptMembership('a::b', 'c')).toEqual({
+      valid: false,
+      httpStatus: 422,
+      code: 'UNLINKED_SUPPLIER_PRODUCT',
+      message: "Supplier 'a::b' is not linked to supply product 'c'.",
+    });
+  });
   it('enforces composite uniqueness on (supplier_id, sku)', () => {
     expect(
       () =>

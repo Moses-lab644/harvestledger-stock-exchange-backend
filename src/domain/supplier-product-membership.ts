@@ -33,7 +33,7 @@ export type MembershipValidationResult =
 export class SupplierProductRegistry {
   private suppliers = new Map<string, SupplierRecord>();
   private products = new Map<string, ProductRecord>();
-  private memberships = new Map<string, SupplierProductMembership>();
+  private memberships = new Map<string, Map<string, SupplierProductMembership>>();
   constructor(
     suppliers: SupplierRecord[],
     products: ProductRecord[],
@@ -46,13 +46,17 @@ export class SupplierProductRegistry {
       this.products.set(p.sku, p);
     }
     for (const m of memberships) {
-      const key = `${m.supplierId}::${m.sku}`;
-      if (this.memberships.has(key)) {
+      let supplierProducts = this.memberships.get(m.supplierId);
+      if (!supplierProducts) {
+        supplierProducts = new Map<string, SupplierProductMembership>();
+        this.memberships.set(m.supplierId, supplierProducts);
+      }
+      if (supplierProducts.has(m.sku)) {
         throw new Error(
           `Duplicate supplier-product membership for (${m.supplierId}, ${m.sku})`
         );
       }
-      this.memberships.set(key, m);
+      supplierProducts.set(m.sku, m);
     }
   }
   validateReceiptMembership(
@@ -77,7 +81,7 @@ export class SupplierProductRegistry {
         message: `Product SKU '${sku}' is not registered.`,
       };
     }
-    const membership = this.memberships.get(`${supplierId}::${sku}`);
+    const membership = this.memberships.get(supplierId)?.get(sku);
     if (!membership) {
       return {
         valid: false,
