@@ -1,30 +1,32 @@
-{
-  "name": "harvestledger-stock-exchange-backend",
-  "version": "1.0.0",
-  "private": true,
-  "description": "Supplier Stock Exchange API service",
-  "type": "module",
-  "scripts": {
-    "dev": "tsx watch src/server.ts",
-    "build": "tsc",
-    "start": "node dist/server.js",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "coverage": "vitest run --coverage"
-  },
-  "engines": {
-    "node": ">=20.12"
-  },
-  "dependencies": {
-    "fastify": "^5.12.8",
-    "pg": "^8.23.1"
-  },
-  "devDependencies": {
-    "@types/node": "^26.6.11",
-    "@types/pg": "^8.23.1",
-    "@vitest/coverage-v8": "^5.1.2",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2",
-    "vitest": "^5.1.2"
-  }
+﻿{
+    "name":  "harvestledger-stock-exchange-backend",
+    "version":  "1.0.0",
+    "private":  true,
+    "description":  "Supplier Stock Exchange API service",
+    "type":  "module",
+    "scripts":  {
+                    "dev":  "tsx watch src/server.ts",
+                    "build":  "tsc",
+                    "start":  "node dist/server.js",
+                    "test":  "vitest run",
+                    "test:watch":  "vitest",
+                    "coverage":  "vitest run --coverage",
+                    "db:migrate":  "tsx src/db/migrate.ts up",
+                    "db:status":  "tsx src/db/migrate.ts status"
+                },
+    "engines":  {
+                    "node":  "\u003e=20.12"
+                },
+    "dependencies":  {
+                         "fastify":  "^5.12.8",
+                         "pg":  "^8.23.1"
+                     },
+    "devDependencies":  {
+                            "@types/node":  "^26.6.11",
+                            "@types/pg":  "^8.23.1",
+                            "@vitest/coverage-v8":  "^5.1.2",
+                            "tsx":  "^4.23.15",
+                            "typescript":  "^7.0.2",
+                            "vitest":  "^5.1.2"
+                        }
 }

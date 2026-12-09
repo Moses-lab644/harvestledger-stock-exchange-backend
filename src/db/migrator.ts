@@ -1,0 +1,141 @@
+﻿import { createHash } from 'node:crypto';
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+export interface QueryResultLike {
+  rows: Record<string, unknown>[];
+}
+export interface SqlExecutor {
+  query(sql: string, params?: unknown[]): Promise<QueryResultLike>;
+}
+export interface MigrationFile {
+  version: string;
+  filename: string;
+  sql: string;
+  checksum: string;
+}
+export interface MigrationStatusReport {
+  applied: Array<{ version: string; appliedAt: string }>;
+  pending: string[];
+}
+const MIGRATION_FILE_PATTERN = /^(\d{4}_[a-z0-9_]+)\.sql$/;
+export function computeChecksum(sql: string): string {
+  const normalized = sql.replace(/\r\n/g, '\n');
+  return createHash('sha256').update(normalized, 'utf8').digest('hex');
+}
+export async function loadMigrationFiles(
+  migrationsDir: string
+): Promise<MigrationFile[]> {
+  const entries = await readdir(migrationsDir);
+  const sqlFiles = entries.filter((name) => name.endsWith('.sql')).sort();
+  const seenPrefixes = new Set<string>();
+  const migrations: MigrationFile[] = [];
+  for (const filename of sqlFiles) {
+    const match = MIGRATION_FILE_PATTERN.exec(filename);
+    if (!match) {
+      throw new Error(
+        `Invalid migration filename '${filename}'. Expected format NNNN_description.sql (e.g., 0001_initial_schema.sql).`
+      );
+    }
+    const version = match[1];
+    const prefix = version.slice(0, 4);
+    if (seenPrefixes.has(prefix)) {
+      throw new Error(
+        `Duplicate migration sequence prefix '${prefix}' found in '${filename}'.`
+      );
+    }
+    seenPrefixes.add(prefix);
+    const sql = await readFile(join(migrationsDir, filename), 'utf8');
+    if (!sql.trim()) {
+      throw new Error(`Migration file '${filename}' is empty.`);
+    }
+    migrations.push({
+      version,
+      filename,
+      sql,
+      checksum: computeChecksum(sql),
+    });
+  }
+  return migrations;
+}
+export async function ensureMigrationsTable(
+  executor: SqlExecutor
+): Promise<void> {
+  await executor.query(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version    VARCHAR(128) PRIMARY KEY,
+      checksum   CHAR(64)     NOT NULL,
+      applied_at TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+    )
+  `);
+}
+export async function applyMigrations(
+  executor: SqlExecutor,
+  migrationsDir: string
+): Promise<{ newlyApplied: string[]; alreadyApplied: string[] }> {
+  const files = await loadMigrationFiles(migrationsDir);
+  await ensureMigrationsTable(executor);
+  const existingResult = await executor.query(
+    'SELECT version, checksum FROM schema_migrations ORDER BY version ASC'
+  );
+  const appliedMap = new Map<string, string>();
+  for (const row of existingResult.rows) {
+    appliedMap.set(String(row.version), String(row.checksum));
+  }
+  const newlyApplied: string[] = [];
+  const alreadyApplied: string[] = [];
+  for (const migration of files) {
+    const existingChecksum = appliedMap.get(migration.version);
+    if (existingChecksum !== undefined) {
+      if (existingChecksum !== migration.checksum) {
+        throw new Error(
+          `Checksum mismatch for already-applied migration '${migration.version}'. Never edit applied migrations; create a new numbered migration instead.`
+        );
+      }
+      alreadyApplied.push(migration.version);
+      continue;
+    }
+    await executor.query('BEGIN');
+    try {
+      await executor.query(migration.sql);
+      await executor.query(
+        'INSERT INTO schema_migrations (version, checksum) VALUES ($1, $2)',
+        [migration.version, migration.checksum]
+      );
+      await executor.query('COMMIT');
+      newlyApplied.push(migration.version);
+    } catch (err) {
+      await executor.query('ROLLBACK');
+      throw err;
+    }
+  }
+  return { newlyApplied, alreadyApplied };
+}
+export async function getMigrationStatus(
+  executor: SqlExecutor,
+  migrationsDir: string
+): Promise<MigrationStatusReport> {
+  const files = await loadMigrationFiles(migrationsDir);
+  await ensureMigrationsTable(executor);
+  const existingResult = await executor.query(
+    'SELECT version, applied_at FROM schema_migrations ORDER BY version ASC'
+  );
+  const appliedByVersion = new Map<string, string>();
+  for (const row of existingResult.rows) {
+    const appliedAt =
+      row.applied_at instanceof Date
+        ? row.applied_at.toISOString()
+        : String(row.applied_at);
+    appliedByVersion.set(String(row.version), appliedAt);
+  }
+  const applied: Array<{ version: string; appliedAt: string }> = [];
+  const pending: string[] = [];
+  for (const migration of files) {
+    const appliedAt = appliedByVersion.get(migration.version);
+    if (appliedAt !== undefined) {
+      applied.push({ version: migration.version, appliedAt });
+    } else {
+      pending.push(migration.version);
+    }
+  }
+  return { applied, pending };
+}
