@@ -2,24 +2,36 @@
 import { buildApp } from '../src/app.js';
 describe('HTTP Boundary, Fault Regression & Versioning Behaviour (/api/v1)', () => {
   const app = buildApp();
+  const validSnapshotPayload = {
+    sourceMessageId: 'msg_gvp_20261209_001',
+    sourceVersion: '1.0',
+    supplierId: 'sup_gvp_001',
+    warehouseId: 'wh_ndc_014',
+    sku: 'sku_tomato_roma_crate',
+    unit: 'crates',
+    reportedQuantity: 240,
+    submittedAt: '2026-12-09T06:30:00Z',
+  };
+  const validReceiptPayload = {
+    sourceMessageId: 'msg_ndc_20261209_088',
+    supplierId: 'sup_gvp_001',
+    externalReceiptRef: 'ext_rcpt_20261209_088',
+    warehouseId: 'wh_ndc_014',
+    snapshotId: 'snap_20261209_0042',
+    sku: 'sku_tomato_roma_crate',
+    unit: 'crates',
+    receivedQuantity: 210,
+    receivedAt: '2026-12-09T11:15:00Z',
+  };
   afterAll(async () => {
     await app.close();
   });
-  it('accepts valid synthetic POST /api/v1/stock-snapshots and labels non-persisted placeholder boundary', async () => {
+  it('accepts valid synthetic POST /api/v1/stock-snapshots and returns complete placeholder shape', async () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/v1/stock-snapshots',
       headers: { 'idempotency-key': 'idem_gvp_20261209_001' },
-      payload: {
-        sourceMessageId: 'msg_gvp_20261209_001',
-        sourceVersion: '1.0',
-        supplierId: 'sup_gvp_001',
-        warehouseId: 'wh_ndc_014',
-        sku: 'sku_tomato_roma_crate',
-        unit: 'crates',
-        reportedQuantity: 240,
-        submittedAt: '2026-12-09T06:30:00Z',
-      },
+      payload: validSnapshotPayload,
     });
     expect(res.statusCode).toBe(201);
     expect(res.json()).toEqual({
@@ -38,111 +50,125 @@ describe('HTTP Boundary, Fault Regression & Versioning Behaviour (/api/v1)', () 
       createdAt: '2026-12-09T06:30:02Z',
     });
   });
-  it('accepts valid synthetic POST /api/v1/warehouse-receipts and labels non-persisted placeholder boundary', async () => {
+  it('accepts valid synthetic POST /api/v1/warehouse-receipts and returns complete receipt + reconciliation shape', async () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/v1/warehouse-receipts',
       headers: { 'idempotency-key': 'idem_ndc_20261209_088' },
-      payload: {
-        sourceMessageId: 'msg_ndc_20261209_088',
-        supplierId: 'sup_gvp_001',
-        externalReceiptRef: 'ext_rcpt_20261209_088',
-        warehouseId: 'wh_ndc_014',
-        snapshotId: 'snap_20261209_0042',
-        sku: 'sku_tomato_roma_crate',
-        unit: 'crates',
-        receivedQuantity: 210,
-        receivedAt: '2026-12-09T11:15:00Z',
-      },
+      payload: validReceiptPayload,
     });
     expect(res.statusCode).toBe(201);
-    const body = res.json();
-    expect(body.receiptId).toBe('rcpt_placeholder_ext_rcpt_20261209_088');
-    expect(body.receivedQuantity).toBe(210);
-    expect(body.persisted).toBe(false);
-    expect(body.persistenceMode).toBe('CONTRACT_PLACEHOLDER');
+    expect(res.json()).toEqual({
+      receiptId: 'rcpt_placeholder_ext_rcpt_20261209_088',
+      sourceMessageId: 'msg_ndc_20261209_088',
+      supplierId: 'sup_gvp_001',
+      externalReceiptRef: 'ext_rcpt_20261209_088',
+      warehouseId: 'wh_ndc_014',
+      snapshotId: 'snap_20261209_0042',
+      sku: 'sku_tomato_roma_crate',
+      unit: 'crates',
+      receivedQuantity: 210,
+      receivedAt: '2026-12-09T11:15:00Z',
+      reconciliation: {
+        reconciliationId: 'rec_placeholder_ext_rcpt_20261209_088',
+        reportedQuantity: 210,
+        receivedQuantity: 210,
+        varianceQuantity: 0,
+        status: 'MATCHED',
+      },
+      persisted: false,
+      persistenceMode: 'CONTRACT_PLACEHOLDER',
+      createdAt: '2026-12-09T11:15:01Z',
+    });
   });
-  it('rejects malformed payloads and missing headers on /api/v1 routes with 400 VALIDATION_ERROR', async () => {
-    const malformed = await app.inject({
+  it('independently rejects stock snapshots missing a required field or with an invalid quantity (400)', async () => {
+    const { sourceVersion: _omitted, ...missingRequiredField } =
+      validSnapshotPayload;
+    const missingFieldRes = await app.inject({
       method: 'POST',
       url: '/api/v1/stock-snapshots',
-      headers: { 'idempotency-key': 'idem_malformed' },
+      headers: { 'idempotency-key': 'idem_snap_missing_field' },
+      payload: missingRequiredField,
+    });
+    expect(missingFieldRes.statusCode).toBe(400);
+    expect(missingFieldRes.json().error.code).toBe('VALIDATION_ERROR');
+    const invalidQuantityRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/stock-snapshots',
+      headers: { 'idempotency-key': 'idem_snap_invalid_qty' },
       payload: {
-        sourceMessageId: 'msg_bad_01',
-        // missing sourceVersion and invalid negative reportedQuantity
-        supplierId: 'sup_gvp_001',
-        warehouseId: 'wh_ndc_014',
-        sku: 'sku_tomato_roma_crate',
-        unit: 'crates',
-        reportedQuantity: -10,
-        submittedAt: 'not-a-timestamp',
+        ...validSnapshotPayload,
+        reportedQuantity: -1,
       },
     });
-    expect(malformed.statusCode).toBe(400);
-    expect(malformed.json().error.code).toBe('VALIDATION_ERROR');
+    expect(invalidQuantityRes.statusCode).toBe(400);
+    expect(invalidQuantityRes.json().error.code).toBe('VALIDATION_ERROR');
   });
-  it('rejects unsupported content types on /api/v1 routes with 415 UNSUPPORTED_MEDIA_TYPE', async () => {
-    const unsupported = await app.inject({
+  it('independently rejects warehouse receipts missing a required field or with an invalid quantity (400)', async () => {
+    const { externalReceiptRef: _omitted, ...missingRequiredField } =
+      validReceiptPayload;
+    const missingFieldRes = await app.inject({
       method: 'POST',
       url: '/api/v1/warehouse-receipts',
-      headers: {
-        'idempotency-key': 'idem_xml_01',
-        'content-type': 'application/xml',
-      },
-      payload: '<receipt/>',
+      headers: { 'idempotency-key': 'idem_rcpt_missing_field' },
+      payload: missingRequiredField,
     });
-    expect(unsupported.statusCode).toBe(415);
-    expect(unsupported.json()).toEqual({
-      error: {
-        code: 'UNSUPPORTED_MEDIA_TYPE',
-        message: 'Unsupported Media Type',
-      },
-    });
+    expect(missingFieldRes.statusCode).toBe(400);
+    expect(missingFieldRes.json().error.code).toBe('VALIDATION_ERROR');
+    for (const invalidQty of [0, -3, 2.5]) {
+      const invalidQuantityRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/warehouse-receipts',
+        headers: { 'idempotency-key': `idem_rcpt_invalid_qty_${invalidQty}` },
+        payload: {
+          ...validReceiptPayload,
+          receivedQuantity: invalidQty,
+        },
+      });
+      expect(invalidQuantityRes.statusCode).toBe(400);
+      expect(invalidQuantityRes.json().error.code).toBe('VALIDATION_ERROR');
+    }
   });
-  it('regression: blocks unversioned /stock-snapshots route and zero-quantity warehouse receipts', async () => {
+  it('rejects both text/plain and application/xml on both /api/v1 endpoints with 415 UNSUPPORTED_MEDIA_TYPE', async () => {
+    const endpoints = ['/api/v1/stock-snapshots', '/api/v1/warehouse-receipts'];
+    const unsupportedCases = [
+      { contentType: 'text/plain', payload: 'plain text payload' },
+      { contentType: 'application/xml', payload: '<payload/>' },
+    ];
+    for (const url of endpoints) {
+      for (const { contentType, payload } of unsupportedCases) {
+        const res = await app.inject({
+          method: 'POST',
+          url,
+          headers: {
+            'idempotency-key': 'idem_unsupported_media',
+            'content-type': contentType,
+          },
+          payload,
+        });
+        expect(res.statusCode).toBe(415);
+        expect(res.json()).toEqual({
+          error: {
+            code: 'UNSUPPORTED_MEDIA_TYPE',
+            message: 'Unsupported Media Type: expected application/json',
+          },
+        });
+      }
+    }
+  });
+  it('regression: blocks unversioned /stock-snapshots route and reserves /api/v2 for future incompatible changes', async () => {
     const unversioned = await app.inject({
       method: 'POST',
       url: '/stock-snapshots',
       headers: { 'idempotency-key': 'idem_unversioned' },
-      payload: {
-        sourceMessageId: 'msg_gvp_20261209_001',
-        sourceVersion: '1.0',
-        supplierId: 'sup_gvp_001',
-        warehouseId: 'wh_ndc_014',
-        sku: 'sku_tomato_roma_crate',
-        unit: 'crates',
-        reportedQuantity: 240,
-        submittedAt: '2026-12-09T06:30:00Z',
-      },
+      payload: validSnapshotPayload,
     });
     expect(unversioned.statusCode).toBe(404);
-    const zeroReceipt = await app.inject({
-      method: 'POST',
-      url: '/api/v1/warehouse-receipts',
-      headers: { 'idempotency-key': 'idem_zero_qty' },
-      payload: {
-        sourceMessageId: 'msg_ndc_20261209_088',
-        supplierId: 'sup_gvp_001',
-        externalReceiptRef: 'ext_rcpt_20261209_088',
-        warehouseId: 'wh_ndc_014',
-        snapshotId: 'snap_20261209_0042',
-        sku: 'sku_tomato_roma_crate',
-        unit: 'crates',
-        receivedQuantity: 0,
-        receivedAt: '2026-12-09T11:15:00Z',
-      },
-    });
-    expect(zeroReceipt.statusCode).toBe(400);
-    expect(zeroReceipt.json().error.code).toBe('VALIDATION_ERROR');
-  });
-  it('preserves /api/v1 reachability and documented shape while reserving /api/v2 for future incompatible changes', async () => {
-    const v1Health = await app.inject({ method: 'GET', url: '/health' });
-    expect(v1Health.statusCode).toBe(200);
     const reservedV2 = await app.inject({
       method: 'POST',
       url: '/api/v2/stock-snapshots',
       headers: { 'idempotency-key': 'idem_v2_future' },
-      payload: {},
+      payload: validSnapshotPayload,
     });
     expect(reservedV2.statusCode).toBe(404);
     expect(reservedV2.json()).toEqual({
