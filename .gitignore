@@ -1,4 +1,5 @@
-﻿# Dependencies
+﻿# Root ignore rules (initially committed first at 746f5b1)
+# Dependencies
 node_modules/
 # Build output
 dist/
@@ -22,3 +23,12 @@ npm-debug.log*
 Thumbs.db
 # TypeScript
 *.tsbuildinfo
+# Saved test results and coverage reports
+coverage/
+test-results/
+junit.xml
+*.junit.xml
+.vitest/
+
+
+coverage/
