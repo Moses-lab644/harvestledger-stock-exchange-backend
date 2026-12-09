@@ -1,7 +1,7 @@
 # Local setup
 
 ## Prerequisites
-- Node.js 20 or newer (`node -v`)
+- Node.js 20.12 or newer (`node -v`)
 - npm (bundled with Node)
 - PostgreSQL 14 or newer, installed locally
 
@@ -45,5 +45,5 @@ npm run coverage   # run tests with a coverage report (written to coverage/)
 ## Troubleshooting
 - **"Missing required setting DATABASE_URL"**: `.env` is missing or incomplete; repeat step 2.
 - **Vitest "Cannot find native binding"**: delete `node_modules` and `package-lock.json`, run `npm install`
-  again, and check that `node -v` is 20 or newer.
+  again, and check that `node -v` is 20.12 or newer.
 - **PowerShell**: `rm -rf` does not work; use `Remove-Item -Recurse -Force node_modules`.

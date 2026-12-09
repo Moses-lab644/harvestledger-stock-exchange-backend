@@ -13,7 +13,7 @@
     "coverage": "vitest run --coverage"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=20.12"
   },
   "dependencies": {
     "fastify": "^5.12.8",
