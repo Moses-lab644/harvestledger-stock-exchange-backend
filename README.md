@@ -57,3 +57,5 @@ Expected response (`HTTP 200 OK`):
     {"status":"ok","service":"harvestledger-exchange-api"}
 ## Architecture
 - [Service Ownership and Bounded Context](docs/architecture/service-ownership-and-boundaries.md): Defines bounded service scope, external integrations, end-to-end data flow, and the Green Valley Produce / Northside Distribution Centre 240-crate vs. 210-crate tomato reconciliation scenario.
+
+- [API v1 Integration Contract](docs/api/v1-integration-contract.md): Specifies /api/v1 endpoints for supplier stock snapshots and warehouse receipts, required sourceMessageId and Idempotency-Key headers, and transport retry vs. duplicate message deduplication rules.
