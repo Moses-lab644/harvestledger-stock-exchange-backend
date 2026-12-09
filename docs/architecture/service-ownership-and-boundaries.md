@@ -63,3 +63,18 @@ To illustrate the service boundary in practice, consider a fresh tomato delivery
 - **Computed Variance:** `-30` crates (`received_qty - reported_qty`)
 - **Outcome Status:** `DISCREPANCY_SHORTAGE`
 - **Boundary Rule:** HarvestLedger persists `rec_20261209_0089` linking `snap_20261209_0042` and `rcpt_20261209_0118`, exposing the `30`-crate discrepancy to **Reconciliation Operations** and **Green Valley Produce**. Invoice adjustments and enterprise-wide inventory reallocation remain outside HarvestLedger in external procurement and planning systems.
+---
+## 5. Integration Assumptions and Constraints
+To make expectations between supplier integrations, warehouse systems, and the HarvestLedger backend explicit before designing database tables and API schemas, the service relies on four key integration assumptions and constraints:
+1. **Shared Canonical Product Identifiers (`sku`) and Unit of Measure (`unit`)**
+   - **Assumption / Constraint:** Supplier systems and warehouse integrations must agree on canonical product codes (e.g., `sku_tomato_roma_crate`) and count units (`crates`) prior to submitting records; HarvestLedger does not perform fuzzy name matching or unit conversion (such as kilograms to crates).
+   - **Impact on API & Data Model:** Incoming snapshot and receipt payloads must validate `sku` and `unit` as required, non-empty identifiers, and reconciliation matching must enforce exact `(snapshot_id, sku)` equality before computing `received_qty - reported_qty`.
+2. **Source-Supplied UTC Timestamps (`submitted_at` and `received_at`)**
+   - **Assumption / Constraint:** Connected supplier and warehouse systems are responsible for capturing accurate event timestamps in ISO-8601 UTC format at the time stock is declared or counted at the dock, rather than relying solely on when the HTTP request reaches the server.
+   - **Impact on API & Data Model:** API validation must require valid ISO-8601 timestamp strings on both snapshots and receipts, and the PostgreSQL schema must store `submitted_at` and `received_at` as `TIMESTAMPTZ` columns alongside server ingestion timestamps (`created_at`) to preserve an accurate operational timeline.
+3. **Snapshot-First Referential Linkage (`snapshot_id` on Receipts)**
+   - **Assumption / Constraint:** Every warehouse intake receipt must reference an existing supplier stock snapshot via `snapshot_id`; unscheduled or unlinked warehouse arrivals cannot be automatically reconciled until a corresponding snapshot exists.
+   - **Impact on API & Data Model:** The `POST` warehouse receipt endpoint must validate that `snapshot_id` exists (returning `404` or `422` if missing), and the relational data model must enforce a foreign-key constraint from warehouse receipts to supplier stock snapshots.
+4. **Idempotent Retry Handling for Duplicate Submissions**
+   - **Assumption / Constraint:** Network timeouts at rural supplier sites or warehouse loading docks may cause external integrations to retry identical `POST` requests for the same snapshot or receipt.
+   - **Impact on API & Data Model:** External submission identifiers (or an `Idempotency-Key` header) must be constrained as `UNIQUE` in PostgreSQL so repeated retries return the existing stored record safely rather than creating duplicate snapshots, double-counted receipts, or false overage reconciliations.
