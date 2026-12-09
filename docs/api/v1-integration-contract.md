@@ -4,6 +4,9 @@
 - **Content Type:** `application/json` (UTF-8)
 - **Timestamps:** ISO-8601 UTC strings (e.g., `2026-12-09T06:30:00Z`)
 - **Scope:** Defines the external write and read contracts for submitting **Supplier Stock Snapshots** and **Warehouse Receipts**, enforcing deterministic deduplication and idempotent retry behavior from v1 launch.
+- **Versioning & Compatibility Policy (`/api/v1` vs. `/api/v2`):**
+  - **Allowed within `/api/v1` (Non-Breaking):** Adding optional request fields, adding new response fields (e.g., extra metadata on reconciliation results), or adding new endpoints without altering existing routes.
+  - **Requires a New Version (`/api/v2` Breaking Changes):** Removing or renaming existing endpoints or JSON fields (`sourceMessageId`, `reportedQuantity`, `receivedQuantity`), adding new **required** request fields or headers, narrowing validation rules (e.g., rejecting previously valid units or identifiers), changing identifier deduplication semantics (`Idempotency-Key` or `(supplierId/warehouseId, sourceMessageId)` behavior), or changing existing success/error status codes.
 ---
 ## 2. Required Correlation & Idempotency Rules
 Both write endpoints (`POST /api/v1/supplier-snapshots` and `POST /api/v1/warehouse-receipts`) enforce two distinct identifiers on every request:
@@ -47,7 +50,9 @@ Consider **Green Valley Produce** (`sup_gvp_001`) submitting a Roma tomato stock
   - `reportedQuantity` (`integer`, `>= 0`): Declared physical unit count.
   - `submittedAt` (`string`, ISO-8601 UTC timestamp): Time supplier recorded the snapshot.
 #### Example Request & Response (`201 Created` / `200 OK` on replay)
-    // Request
+    POST /api/v1/supplier-snapshots HTTP/1.1
+    Content-Type: application/json
+    Idempotency-Key: idem_gvp_20261209_001
     {
       "sourceMessageId": "msg_gvp_20261209_001",
       "supplierId": "sup_gvp_001",
@@ -81,7 +86,9 @@ Consider **Green Valley Produce** (`sup_gvp_001`) submitting a Roma tomato stock
   - `receivedQuantity` (`integer`, `>= 0`): Verified physical count at the dock.
   - `receivedAt` (`string`, ISO-8601 UTC timestamp): Time dock count completed.
 #### Example Request & Response (`201 Created` / `200 OK` on replay)
-    // Request
+    POST /api/v1/warehouse-receipts HTTP/1.1
+    Content-Type: application/json
+    Idempotency-Key: idem_ndc_20261209_088
     {
       "sourceMessageId": "msg_ndc_20261209_088",
       "warehouseId": "wh_ndc_014",
@@ -123,3 +130,4 @@ Consider **Green Valley Produce** (`sup_gvp_001`) submitting a Roma tomato stock
 | **`409 Conflict`** | `IDEMPOTENCY_KEY_PAYLOAD_MISMATCH` | `Idempotency-Key` was previously used with a different request payload. |
 | **`409 Conflict`** | `DUPLICATE_SOURCE_MESSAGE_CONFLICT` | `(supplierId/warehouseId, sourceMessageId)` was already ingested with conflicting fields under a new `Idempotency-Key`. |
 | **`422 Unprocessable Entity`** | `SNAPSHOT_ATTRIBUTE_MISMATCH` | Receipt `sku`, `unit`, or `warehouseId` does not match the referenced supplier snapshot. |
+
