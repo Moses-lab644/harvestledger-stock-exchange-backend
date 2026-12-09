@@ -61,3 +61,5 @@ Expected response (`HTTP 200 OK`):
 - [API v1 Integration Contract](docs/api/v1-integration-contract.md): Specifies /api/v1 endpoints for supplier stock snapshots and warehouse receipts, required sourceMessageId and Idempotency-Key headers, and transport retry vs. duplicate message deduplication rules.
 
 - [Traceable Reconciliation Data Model](docs/architecture/reconciliation-data-model.md): Defines relational entities (supplier_stock_snapshots, warehouse_receipts, econciliation_results, idempotency_records), sender/timestamp traceability fields, and integrity constraints.
+
+- [Duplicate-Receipt Protection Design](docs/architecture/duplicate-receipt-protection.md): Defends database-backed uniqueness and idempotency over application-only checks with repeatable concurrency verification.
