@@ -24,6 +24,19 @@ interface CreateWarehouseReceiptBody {
   receivedQuantity: number;
   receivedAt: string;
 }
+const UNSUPPORTED_MEDIA_TYPE_RESPONSE = {
+  error: {
+    code: 'UNSUPPORTED_MEDIA_TYPE',
+    message: 'Unsupported Media Type: expected application/json',
+  },
+} as const;
+function isJsonContentType(contentTypeHeader: string | undefined): boolean {
+  if (!contentTypeHeader) {
+    return false;
+  }
+  const mediaType = contentTypeHeader.split(';')[0]?.trim().toLowerCase();
+  return mediaType === 'application/json';
+}
 /**
  * Registers the /api/v1 contract-first endpoints.
  *
@@ -34,6 +47,12 @@ interface CreateWarehouseReceiptBody {
 export const v1ExchangeRoutes: FastifyPluginAsync = async (
   app: FastifyInstance
 ) => {
+  // Enforce JSON-only media type before Fastify's built-in text/plain or JSON parsers run.
+  app.addHook('onRequest', async (request, reply) => {
+    if (!isJsonContentType(request.headers['content-type'])) {
+      return reply.code(415).send(UNSUPPORTED_MEDIA_TYPE_RESPONSE);
+    }
+  });
   app.setErrorHandler((err, _request, reply) => {
     const fastifyErr = err as { statusCode?: number; message?: string };
     const statusCode = fastifyErr.statusCode ?? 500;
@@ -46,7 +65,10 @@ export const v1ExchangeRoutes: FastifyPluginAsync = async (
     return reply.code(statusCode).send({
       error: {
         code,
-        message: fastifyErr.message ?? 'Internal Server Error',
+        message:
+          statusCode === 415
+            ? UNSUPPORTED_MEDIA_TYPE_RESPONSE.error.message
+            : (fastifyErr.message ?? 'Internal Server Error'),
       },
     });
   });
@@ -102,4 +124,3 @@ export const v1ExchangeRoutes: FastifyPluginAsync = async (
     }
   );
 };
-
