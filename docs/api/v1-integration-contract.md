@@ -54,6 +54,8 @@
       "reportedQuantity": 240,
       "submittedAt": "2026-12-09T06:30:00Z",
       "status": "PENDING_RECEIPT",
+      "persisted": false,
+      "persistenceMode": "CONTRACT_PLACEHOLDER",
       "createdAt": "2026-12-09T06:30:02Z"
     }
 ---
@@ -104,6 +106,8 @@
         "varianceQuantity": -30,
         "status": "DISCREPANCY_SHORTAGE"
       },
+      "persisted": false,
+      "persistenceMode": "CONTRACT_PLACEHOLDER",
       "createdAt": "2026-12-09T11:15:01Z"
     }
 ---
@@ -124,4 +128,5 @@ All `4xx` / `5xx` responses—including syntactic validation failures, unsupport
 | **`409 Conflict`** | Persisted | `DUPLICATE_EXTERNAL_RECEIPT_CONFLICT` | Duplicate `Idempotency-Key` or `(supplierId, externalReceiptRef)` submitted with conflicting payload fields. |
 | **`415 Unsupported Media Type`** | Syntactic | `UNSUPPORTED_MEDIA_TYPE` | Request `Content-Type` header is missing or is not `application/json` (e.g., `text/plain` or `application/xml`). |
 | **`422 Unprocessable Entity`** | Persisted | `UNLINKED_SUPPLIER_PRODUCT` | Unlinked `(supplierId, sku)` membership or receipt attribute mismatch against linked snapshot. |
+
 

@@ -37,6 +37,8 @@ describe('API v1 Fastify JSON Schema Contract', () => {
         reportedQuantity: 240,
         submittedAt: '2026-12-09T06:30:00Z',
         status: 'PENDING_RECEIPT',
+        persisted: false,
+        persistenceMode: 'CONTRACT_PLACEHOLDER',
         createdAt: '2026-12-09T06:30:02Z',
       });
     }
@@ -63,6 +65,8 @@ describe('API v1 Fastify JSON Schema Contract', () => {
           varianceQuantity: -30,
           status: 'DISCREPANCY_SHORTAGE',
         },
+        persisted: false,
+        persistenceMode: 'CONTRACT_PLACEHOLDER',
         createdAt: '2026-12-09T11:15:01Z',
       });
     }
@@ -168,5 +172,6 @@ describe('API v1 Fastify JSON Schema Contract', () => {
     });
   });
 });
+
 
 
