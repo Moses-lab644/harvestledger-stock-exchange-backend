@@ -5,14 +5,22 @@ import { v1ExchangeRoutes } from './routes/v1/exchange.js';
  * Creates the Fastify application instance independently from server startup
  * so routes can be verified cleanly in automated tests via app.inject().
  *
- * JSON contracts:
- *   GET /health                  -> 200 { status: 'ok', service: 'harvestledger-exchange-api' }
- *   POST /api/v1/stock-snapshots -> 201 contract-placeholder snapshot response (persisted: false)
- *   POST /api/v1/warehouse-receipts -> 201 contract-placeholder receipt response (persisted: false)
- *   any other route              -> 404 { error: 'not_found', message: 'Route not found' }
+ * Configures Ajv with `removeAdditional: false` and `coerceTypes: false` so the
+ * HTTP boundary strictly rejects unknown body properties and type-coerced values
+ * (such as numeric strings) instead of silently mutating incoming requests.
  */
 export function buildApp(opts: FastifyServerOptions = {}): FastifyInstance {
-  const app = Fastify(opts);
+  const app = Fastify({
+    ...opts,
+    ajv: {
+      ...opts.ajv,
+      customOptions: {
+        removeAdditional: false,
+        coerceTypes: false,
+        ...opts.ajv?.customOptions,
+      },
+    },
+  });
   app.get('/health', async () => {
     return { status: 'ok', service: 'harvestledger-exchange-api' };
   });

@@ -156,6 +156,56 @@ describe('HTTP Boundary, Fault Regression & Versioning Behaviour (/api/v1)', () 
       }
     }
   });
+  it('rejects unknown body properties and numeric-string quantities on both /api/v1 endpoints (400 VALIDATION_ERROR)', async () => {
+    // 1. Stock snapshot with unexpected property
+    const snapshotExtraProp = await app.inject({
+      method: 'POST',
+      url: '/api/v1/stock-snapshots',
+      headers: { 'idempotency-key': 'idem_snap_extra_prop' },
+      payload: {
+        ...validSnapshotPayload,
+        unexpectedField: 'should-be-rejected',
+      },
+    });
+    expect(snapshotExtraProp.statusCode).toBe(400);
+    expect(snapshotExtraProp.json().error.code).toBe('VALIDATION_ERROR');
+    // 2. Stock snapshot with numeric string quantity
+    const snapshotStringQty = await app.inject({
+      method: 'POST',
+      url: '/api/v1/stock-snapshots',
+      headers: { 'idempotency-key': 'idem_snap_string_qty' },
+      payload: {
+        ...validSnapshotPayload,
+        reportedQuantity: '240',
+      },
+    });
+    expect(snapshotStringQty.statusCode).toBe(400);
+    expect(snapshotStringQty.json().error.code).toBe('VALIDATION_ERROR');
+    // 3. Warehouse receipt with unexpected property
+    const receiptExtraProp = await app.inject({
+      method: 'POST',
+      url: '/api/v1/warehouse-receipts',
+      headers: { 'idempotency-key': 'idem_rcpt_extra_prop' },
+      payload: {
+        ...validReceiptPayload,
+        extraMetadata: true,
+      },
+    });
+    expect(receiptExtraProp.statusCode).toBe(400);
+    expect(receiptExtraProp.json().error.code).toBe('VALIDATION_ERROR');
+    // 4. Warehouse receipt with numeric string quantity
+    const receiptStringQty = await app.inject({
+      method: 'POST',
+      url: '/api/v1/warehouse-receipts',
+      headers: { 'idempotency-key': 'idem_rcpt_string_qty' },
+      payload: {
+        ...validReceiptPayload,
+        receivedQuantity: '210',
+      },
+    });
+    expect(receiptStringQty.statusCode).toBe(400);
+    expect(receiptStringQty.json().error.code).toBe('VALIDATION_ERROR');
+  });
   it('regression: blocks unversioned /stock-snapshots route and reserves /api/v2 for future incompatible changes', async () => {
     const unversioned = await app.inject({
       method: 'POST',
@@ -177,3 +227,4 @@ describe('HTTP Boundary, Fault Regression & Versioning Behaviour (/api/v1)', () 
     });
   });
 });
+
