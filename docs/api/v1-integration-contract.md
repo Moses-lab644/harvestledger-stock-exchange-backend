@@ -1,133 +1,37 @@
-﻿# API v1 Integration Contract: Supplier Snapshots & Warehouse Receipts
-## 1. Overview & Versioning
-- **Base Path:** `/api/v1`
-- **Content Type:** `application/json` (UTF-8)
-- **Timestamps:** ISO-8601 UTC strings (e.g., `2026-12-09T06:30:00Z`)
-- **Scope:** Defines the external write and read contracts for submitting **Supplier Stock Snapshots** and **Warehouse Receipts**, enforcing deterministic deduplication and idempotent retry behavior from v1 launch.
-- **Versioning & Compatibility Policy (`/api/v1` vs. `/api/v2`):**
-  - **Allowed within `/api/v1` (Non-Breaking):** Adding optional request fields, adding new response fields (e.g., extra metadata on reconciliation results), or adding new endpoints without altering existing routes.
-  - **Requires a New Version (`/api/v2` Breaking Changes):** Removing or renaming existing endpoints or JSON fields (`sourceMessageId`, `reportedQuantity`, `receivedQuantity`), adding new **required** request fields or headers, narrowing validation rules (e.g., rejecting previously valid units or identifiers), changing identifier deduplication semantics (`Idempotency-Key` or `(supplierId/warehouseId, sourceMessageId)` behavior), or changing existing success/error status codes.
----
-## 2. Required Correlation & Idempotency Rules
-Both write endpoints (`POST /api/v1/supplier-snapshots` and `POST /api/v1/warehouse-receipts`) enforce two distinct identifiers on every request:
-| Identifier | Location | Required | Purpose & Lifecycle |
+﻿# API v1 Integration Contract: Stock Snapshots & Warehouse Receipts
+## 1. Versioning & Compatibility Decision (`/api/v1`)
+- **URL Prefix:** All v1 integration endpoints live under **`/api/v1`** (`POST /api/v1/stock-snapshots`, `POST /api/v1/warehouse-receipts`).
+- **Canonical Schema Source:** Fastify-compatible JSON Schemas live in `src/contracts/v1/schemas.ts`.
+- **Compatibility Decision:**
+  - **Immutable Meaning of `/api/v1` Fields:** Existing field names, types, units, and semantics (`sourceMessageId`, `sourceVersion`, `supplierId`, `externalReceiptRef`, `reportedQuantity`, `receivedQuantity`, `submittedAt`, `receivedAt`) will **never** change meaning in place.
+  - **Non-Breaking Evolutions in `/api/v1`:** Adding optional request properties, new response properties, or new endpoints without altering existing required fields or status behavior.
+  - **Introducing `/api/v2` for Breaking Changes:** Removing/renaming fields, adding new required fields or headers, narrowing quantity bounds, or altering deduplication semantics requires a new `/api/v2` URL prefix while `/api/v1` remains unchanged.
+## 2. Syntactic HTTP-Boundary Validation vs. Persisted-Data Business Checks
+- **Stage 1 — Active HTTP Boundary (`src/contracts/v1/schemas.ts` & `src/routes/v1/exchange.ts`):** Enforces `Content-Type: application/json` (`415 Unsupported Media Type`), required `Idempotency-Key` header, required body fields, integer types, quantity bounds (`reportedQuantity >= 0`, `receivedQuantity >= 1`), ISO-8601 `date-time`, and `additionalProperties: false` (`400 Bad Request`).
+- **Stage 2 — Planned Persisted-Data Business Checks:** Duplicate `Idempotency-Key` replay (`200 OK`), conflicting payload detection (`409 Conflict`), supplier/product existence (`404 Not Found`), and active supplier-product membership (`422 Unprocessable Entity`) will be enforced once PostgreSQL persistence is wired.
+## 3. Current Milestone Boundary (`CONTRACT_PLACEHOLDER`)
+> **Non-Persisted Placeholder Notice:** In the current milestone, `POST /api/v1/stock-snapshots` and `POST /api/v1/warehouse-receipts` return deterministic `201 Created` **non-persisted placeholder responses** explicitly marked `"persisted": false` and `"persistenceMode": "CONTRACT_PLACEHOLDER"`. No rows are written to PostgreSQL yet, and the receipt's `reconciliation` block contains synthetic placeholder values rather than a persisted snapshot lookup.
+### 3.1 `POST /api/v1/stock-snapshots` (Producers: Supplier Integrations / Producer ERPs)
+- **Headers:** `Content-Type: application/json`, `Idempotency-Key: <non-empty string>`
+- **Body Fields:** `sourceMessageId`, `sourceVersion`, `supplierId`, `warehouseId`, `sku`, `unit`, `reportedQuantity` (`integer >= 0`), `submittedAt` (`date-time`).
+- **Placeholder Response (`201 Created`, `persisted: false`):** Returns `snapshotId`, all echoed request fields, `status: "PENDING_RECEIPT"`, `persisted: false`, `persistenceMode: "CONTRACT_PLACEHOLDER"`, and `createdAt`.
+### 3.2 `POST /api/v1/warehouse-receipts` (Producers: Warehouse Management Systems / Dock Operators)
+- **Headers:** `Content-Type: application/json`, `Idempotency-Key: <non-empty string>`
+- **Body Fields:** `sourceMessageId`, `supplierId`, `externalReceiptRef`, `warehouseId`, `snapshotId`, `sku`, `unit`, `receivedQuantity` (`positive integer >= 1`), `receivedAt` (`date-time`).
+- **Placeholder Response (`201 Created`, `persisted: false`):** Returns `receiptId`, all echoed request fields, nested `reconciliation` (`reconciliationId`, `reportedQuantity`, `receivedQuantity`, `varianceQuantity`, `status`), `persisted: false`, `persistenceMode: "CONTRACT_PLACEHOLDER"`, and `createdAt`.
+## 4. Standard Error Envelope & HTTP Status Codes
+    {
+      "error": {
+        "code": "UNSUPPORTED_MEDIA_TYPE",
+        "message": "Unsupported Media Type: expected application/json"
+      }
+    }
+| HTTP Status | Stage | Error Code | Meaning |
 | :--- | :--- | :--- | :--- |
-| **`Idempotency-Key`** | HTTP Header (`Idempotency-Key`) | **Yes** | Identifies a single **HTTP transport attempt / logical operation**. Remains identical across network retries of the *exact same* request payload; changes when a client sends a *new* delivery. |
-| **`sourceMessageId`** | JSON Request Body (`sourceMessageId`) | **Yes** | Identifies the **upstream business message** emitted by the supplier or warehouse system (e.g., an ERP export or WMS dock event ID). |
-### Distinguishing Transport Retries vs. Repeated Delivery of the Same Supplier Message
-| Scenario | `Idempotency-Key` Header | Body `sourceMessageId` | Payload Content | API Behavior & HTTP Status |
-| :--- | :--- | :--- | :--- | :--- |
-| **1. Initial Delivery** | New key (`idem_gvp_req_01`) | New ID (`msg_gvp_20261209_001`) | `240` crates tomatoes | Creates new record; returns **`201 Created`**. |
-| **2. Transport Retry** (network timeout before reading `201`) | **Same** key (`idem_gvp_req_01`) | **Same** ID (`msg_gvp_20261209_001`) | **Identical** (`240` crates) | Replays original stored response (`200 OK`) without creating a duplicate row. |
-| **3. Idempotency-Key Collision** (key reused with altered body) | **Same** key (`idem_gvp_req_01`) | Different or altered fields | Altered (`260` crates) | Rejected with **`409 Conflict`** (`IDEMPOTENCY_KEY_PAYLOAD_MISMATCH`). |
-| **4. Repeated Delivery of Same Upstream Message** (scheduler re-queues same message under new HTTP request) | **New** key (`idem_gvp_req_02`) | **Same** ID (`msg_gvp_20261209_001`) | Identical (`240` crates) | Deduplicated via unique `(supplierId, sourceMessageId)` constraint; returns **`200 OK`** with existing canonical snapshot (or **`409 Conflict`** if payload differs). |
-| **5. Distinct New Stock Snapshot** (later harvest batch) | **New** key (`idem_gvp_req_03`) | **New** ID (`msg_gvp_20261209_002`) | `180` crates tomatoes | Processed as a new stock declaration; returns **`201 Created`**. |
----
-## 3. Concrete Walkthrough: Synthetic Supplier Repeated Deliveries
-Consider **Green Valley Produce** (`sup_gvp_001`) submitting a Roma tomato stock snapshot (`sku_tomato_roma_crate`) followed by two repeated delivery events:
-1. **Attempt A — Initial Submission (`201 Created`)**
-   - **Stable:** `supplierId = "sup_gvp_001"`, `sourceMessageId = "msg_gvp_20261209_001"`, `reportedQuantity = 240`
-   - **Request Header:** `Idempotency-Key: idem_gvp_attempt_a`
-   - **Result:** Persisted as `snapshotId = "snap_20261209_0042"` (`201 Created`).
-2. **Attempt B — Transport Retry After Socket Timeout (`200 OK`)**
-   - **What Remains Stable:** `Idempotency-Key` (`idem_gvp_attempt_a`), `sourceMessageId` (`msg_gvp_20261209_001`), and the full JSON body (`240` crates).
-   - **What Changes:** Only the HTTP transport connection and replay metadata.
-   - **Result:** HarvestLedger replays `snap_20261209_0042` (`200 OK`) without re-executing business logic.
-3. **Attempt C — Repeated Delivery of the Same Supplier Message (`200 OK`)**
-   - **What Remains Stable:** `supplierId` (`sup_gvp_001`), `sourceMessageId` (`msg_gvp_20261209_001`), and the business payload (`240` crates).
-   - **What Changes:** The client sends a **new `Idempotency-Key`** (`idem_gvp_attempt_c`) because a scheduled job re-exported the same message.
-   - **Result:** HarvestLedger finds `(sup_gvp_001, msg_gvp_20261209_001)` already stored under `snap_20261209_0042` and returns the existing record without double-counting stock.
----
-## 4. Endpoint Specifications
-### 4.1 Create Supplier Stock Snapshot (`POST /api/v1/supplier-snapshots`)
-- **Required Headers:** `Content-Type: application/json`, `Idempotency-Key: <non-empty string, max 128 chars>`
-- **Required Body Fields:**
-  - `sourceMessageId` (`string`, non-empty): Upstream supplier message ID.
-  - `supplierId` (`string`, non-empty): Canonical supplier identifier.
-  - `warehouseId` (`string`, non-empty): Destination warehouse identifier.
-  - `sku` (`string`, non-empty): Canonical product code.
-  - `unit` (`string`, non-empty): Unit of measure (e.g., `crates`).
-  - `reportedQuantity` (`integer`, `>= 0`): Declared physical unit count.
-  - `submittedAt` (`string`, ISO-8601 UTC timestamp): Time supplier recorded the snapshot.
-#### Example Request & Response (`201 Created` / `200 OK` on replay)
-    POST /api/v1/supplier-snapshots HTTP/1.1
-    Content-Type: application/json
-    Idempotency-Key: idem_gvp_20261209_001
-    {
-      "sourceMessageId": "msg_gvp_20261209_001",
-      "supplierId": "sup_gvp_001",
-      "warehouseId": "wh_ndc_014",
-      "sku": "sku_tomato_roma_crate",
-      "unit": "crates",
-      "reportedQuantity": 240,
-      "submittedAt": "2026-12-09T06:30:00Z"
-    }
-    // Response
-    {
-      "snapshotId": "snap_20261209_0042",
-      "sourceMessageId": "msg_gvp_20261209_001",
-      "supplierId": "sup_gvp_001",
-      "warehouseId": "wh_ndc_014",
-      "sku": "sku_tomato_roma_crate",
-      "unit": "crates",
-      "reportedQuantity": 240,
-      "submittedAt": "2026-12-09T06:30:00Z",
-      "status": "PENDING_RECEIPT",
-      "createdAt": "2026-12-09T06:30:02Z"
-    }
-### 4.2 Create Warehouse Receipt (`POST /api/v1/warehouse-receipts`)
-- **Required Headers:** `Content-Type: application/json`, `Idempotency-Key: <non-empty string, max 128 chars>`
-- **Required Body Fields:**
-  - `sourceMessageId` (`string`, non-empty): Upstream warehouse message ID.
-  - `warehouseId` (`string`, non-empty): Receiving warehouse ID (must match linked snapshot).
-  - `snapshotId` (`string`, non-empty): Existing `snapshotId` being received.
-  - `sku` (`string`, non-empty): Canonical product code (must match linked snapshot).
-  - `unit` (`string`, non-empty): Unit of measure (must match linked snapshot).
-  - `receivedQuantity` (`integer`, `>= 0`): Verified physical count at the dock.
-  - `receivedAt` (`string`, ISO-8601 UTC timestamp): Time dock count completed.
-#### Example Request & Response (`201 Created` / `200 OK` on replay)
-    POST /api/v1/warehouse-receipts HTTP/1.1
-    Content-Type: application/json
-    Idempotency-Key: idem_ndc_20261209_088
-    {
-      "sourceMessageId": "msg_ndc_20261209_088",
-      "warehouseId": "wh_ndc_014",
-      "snapshotId": "snap_20261209_0042",
-      "sku": "sku_tomato_roma_crate",
-      "unit": "crates",
-      "receivedQuantity": 210,
-      "receivedAt": "2026-12-09T11:15:00Z"
-    }
-    // Response
-    {
-      "receiptId": "rcpt_20261209_0118",
-      "sourceMessageId": "msg_ndc_20261209_088",
-      "warehouseId": "wh_ndc_014",
-      "snapshotId": "snap_20261209_0042",
-      "sku": "sku_tomato_roma_crate",
-      "unit": "crates",
-      "receivedQuantity": 210,
-      "receivedAt": "2026-12-09T11:15:00Z",
-      "reconciliation": {
-        "reconciliationId": "rec_20261209_0089",
-        "reportedQuantity": 240,
-        "receivedQuantity": 210,
-        "varianceQuantity": -30,
-        "status": "DISCREPANCY_SHORTAGE"
-      },
-      "createdAt": "2026-12-09T11:15:01Z"
-    }
-### 4.3 Read Endpoints
-- `GET /api/v1/supplier-snapshots/:snapshotId` (`200 OK` or `404 Not Found`)
-- `GET /api/v1/warehouse-receipts/:receiptId` (`200 OK` or `404 Not Found`)
----
-## 5. Standard Error Responses
-| HTTP Status | Error Code | Condition |
-| :--- | :--- | :--- |
-| **`400 Bad Request`** | `MISSING_IDEMPOTENCY_KEY` | `Idempotency-Key` header is absent or blank. |
-| **`400 Bad Request`** | `VALIDATION_ERROR` | Missing `sourceMessageId`, negative quantity, invalid ISO-8601 timestamp, or malformed JSON. |
-| **`404 Not Found`** | `SNAPSHOT_NOT_FOUND` | `snapshotId` referenced in `POST /api/v1/warehouse-receipts` (or `GET`) does not exist. |
-| **`409 Conflict`** | `IDEMPOTENCY_KEY_PAYLOAD_MISMATCH` | `Idempotency-Key` was previously used with a different request payload. |
-| **`409 Conflict`** | `DUPLICATE_SOURCE_MESSAGE_CONFLICT` | `(supplierId/warehouseId, sourceMessageId)` was already ingested with conflicting fields under a new `Idempotency-Key`. |
-| **`422 Unprocessable Entity`** | `SNAPSHOT_ATTRIBUTE_MISMATCH` | Receipt `sku`, `unit`, or `warehouseId` does not match the referenced supplier snapshot. |
-
+| **`201 Created`** | **Current Placeholder** (`persisted: false`) | — | Request passed HTTP validation and returned a non-persisted contract placeholder (`CONTRACT_PLACEHOLDER`); does not save records yet. |
+| **`200 OK`** | **Future Persisted Retry** | — | Reserved for idempotent retry replay once PostgreSQL persistence is enabled. |
+| **`400 Bad Request`** | **Active HTTP Boundary** | `VALIDATION_ERROR` | Missing `Idempotency-Key`, missing required field, invalid quantity (`reportedQuantity < 0` or `receivedQuantity <= 0`), invalid timestamp, or unknown property. |
+| **`415 Unsupported Media Type`** | **Active HTTP Boundary** | `UNSUPPORTED_MEDIA_TYPE` | Missing or non-JSON `Content-Type` (`text/plain`, `application/xml`) -> `"Unsupported Media Type: expected application/json"`. |
+| **`404 Not Found`** | **Future Persisted Check** | `SNAPSHOT_NOT_FOUND` | Reserved for missing `supplierId`, `sku`, or `snapshotId` in storage sprint. |
+| **`409 Conflict`** | **Future Persisted Check** | `DUPLICATE_EXTERNAL_RECEIPT_CONFLICT` | Reserved for conflicting duplicate `Idempotency-Key` or `(supplierId, externalReceiptRef)` in storage sprint. |
+| **`422 Unprocessable Entity`** | **Future Persisted Check** | `UNLINKED_SUPPLIER_PRODUCT` | Reserved for unlinked `(supplierId, sku)` membership or snapshot mismatch in storage sprint. |
