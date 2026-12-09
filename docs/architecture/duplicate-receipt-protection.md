@@ -1,41 +1,71 @@
 ﻿# Architecture Decision & Defense: Duplicate-Receipt Protection Design
-## 1. Problem Statement & Operational Failure Mode
-Warehouse loading docks frequently operate over intermittent mobile or rural connectivity. When a dock scanner or warehouse management system (WMS) submits a physical receipt (`POST /api/v1/warehouse-receipts`), two failure modes occur in production:
-1. **Concurrent Race Conditions:** Two worker threads or retry timers transmit the same receipt within milliseconds of each other before the first request finishes committing.
-2. **Delayed Replay / Batch Re-Delivery:** A client times out waiting for HTTP `201 Created` (or a batch job re-exports yesterday's intake file) and submits the exact same receipt again under the same `Idempotency-Key` or a new `Idempotency-Key` carrying the same `(warehouseId, sourceMessageId)`.
-If duplicate protection fails, HarvestLedger records **two warehouse receipts for one physical delivery**, doubling `received_quantity` (e.g., recording `420` crates instead of `210` crates against a `240`-crate snapshot) and emitting a false `+180` crate overage reconciliation.
+## 1. Problem Statement & Business Invariant
+Warehouse intake endpoints (`POST /api/v1/warehouse-receipts`) receive deliveries over intermittent connections where retries and near-concurrent duplicate requests frequently occur.
+- **Required Receipt Identity (Supplier-Scoped):** A physical receipt is uniquely identified by the composite pair **`(supplier_id, external_receipt_ref)`**—combining the supplier reference (`supplier_id`) with the supplier/delivery external receipt reference (`external_receipt_ref`).
+- **Core Business Invariant:** For any given `(supplier_id, external_receipt_ref)`, **at most one canonical receipt record** may ever be persisted and eligible for inventory-affecting reconciliation processing.
 ---
 ## 2. Comparison of Candidate Approaches
-| Design Option | Mechanism | Failure Mode Prevented / Exposed | Operational Verdict |
+| Candidate Approach | Mechanism | Behavior on Retry & Near-Concurrent Submissions | Verdict |
 | :--- | :--- | :--- | :--- |
-| **Option A: Application-Only Check (`SELECT` then `INSERT`)** | Service queries `SELECT 1 FROM warehouse_receipts WHERE warehouse_id = $1 AND source_message_id = $2` before inserting. | **Fails under concurrency (TOCTOU Race):** Two simultaneous requests both execute `SELECT`, both observe zero rows before either commits, and both proceed to `INSERT` duplicate receipts. | **Rejected** — Unsafe under concurrent load; cannot prevent race conditions without database-level mutual exclusion. |
-| **Option B: Silent Database Ignore (`ON CONFLICT DO NOTHING` without response tracking)** | Database unique constraint blocks the second row, and the API returns a generic `200 OK` without checking payload equivalence. | **Masks conflicting data:** If a buggy client reuses `sourceMessageId` or `Idempotency-Key` with a *different* `receivedQuantity` (`210` vs. `190`), silently returning `200 OK` tricks the sender into believing the altered quantity was accepted. | **Rejected** — Violates explicit contract feedback and hides silent data corruption. |
-| **Option C: Database Unique Constraints + Explicit Idempotency & Conflict Responses (Chosen)** | Enforces `PRIMARY KEY (idempotency_key)` on `idempotency_records` and `UNIQUE (warehouse_id, source_message_id)` on `warehouse_receipts` inside a single PostgreSQL transaction, paired with canonical payload fingerprinting. | **Prevents both concurrent races and silent payload drift:** Concurrent transactions serialize on the database unique index; identical retries deterministically replay the stored response (`200 OK`), while altered payloads fail loudly (`409 Conflict`). | **Accepted** — Guarantees single-receipt persistence under concurrency and deterministic client responses. |
+| **Option A: Application-Only Pre-Insert Lookup** | Service executes `SELECT 1 FROM warehouse_receipts WHERE supplier_id = $1 AND external_receipt_ref = $2` before running `INSERT`. | **Fails under near-concurrent load (TOCTOU Race):** Two simultaneous requests—whether on different worker threads or **separate application instances**—both run `SELECT` before either commits, both see zero rows, and both insert duplicate receipts for the same `(supplier_id, external_receipt_ref)`. | **Rejected** — Cannot enforce uniqueness across concurrent requests or multiple horizontally scaled application instances. |
+| **Option B: PostgreSQL Unique Constraint + Explicit Idempotency & Conflict Handling (Chosen)** | Enforces `UNIQUE (supplier_id, external_receipt_ref)` on `warehouse_receipts` (alongside `PRIMARY KEY (idempotency_key)` on `idempotency_records`) inside a PostgreSQL transaction, paired with canonical payload hashing. | **Safe across single and multi-instance deployments:** PostgreSQL acts as the single shared authority. Competing inserts for the same `(supplier_id, external_receipt_ref)` serialize at the database unique index lock: the first commits (`201 Created`), an identical retry replays the stored receipt (`200 OK`), and a conflicting payload fails explicitly (`409 Conflict`). | **Accepted** — Enforces the invariant at the shared database boundary across all application instances. |
+### Why Pre-Insert Lookups Race Across Application Instances
+    Time   App Instance 1 (sup_gvp_001, ext_rcpt_20261209_088)    App Instance 2 (Concurrent Retry: same identity)
+    ----   ---------------------------------------------------    ------------------------------------------------
+    t1     BEGIN                                                  BEGIN
+    t2     SELECT ... WHERE supplier_id=$1 AND external_receipt_ref=$2 -> 0 rows
+    t3                                                            SELECT ... WHERE supplier_id=$1 AND external_receipt_ref=$2 -> 0 rows
+    t4     INSERT INTO warehouse_receipts (210 crates)
+    t5     COMMIT (Receipt #1 persisted)                          INSERT INTO warehouse_receipts (210 crates)
+    t6                                                            COMMIT (Receipt #2 persisted -> DUPLICATE!)
+Because separate application instances share no in-memory locks and PostgreSQL's default `READ COMMITTED` isolation hides uncommitted rows, pre-insert lookups inevitably race when retries arrive close together. Putting `UNIQUE (supplier_id, external_receipt_ref)` in PostgreSQL delegates mutual exclusion to the shared database engine.
 ---
-## 3. Why Application-Only Lookups Race Under Concurrency
-In a read-then-write application check without a unique database constraint:
-    Time   Worker A (Request 1: 210 crates)         Worker B (Concurrent Retry: 210 crates)
-    ----   ----------------------------------       ---------------------------------------
-    t1     BEGIN                                    BEGIN
-    t2     SELECT ... WHERE source_message_id='M1'  (0 rows visible)
-    t3                                              SELECT ... WHERE source_message_id='M1'  (0 rows visible)
-    t4     INSERT INTO warehouse_receipts ...       
-    t5     COMMIT (Row 1 persisted)                 INSERT INTO warehouse_receipts ...
-    t6                                              COMMIT (Row 2 persisted -> DUPLICATE!)
-Because PostgreSQL's default `READ COMMITTED` isolation prevents Worker B from seeing uncommitted rows from Worker A, both checks pass at `t2` and `t3`.
+## 3. Deterministic Duplicate & Conflict Response Rules
+When a receipt arrives for `(supplier_id, external_receipt_ref)` (e.g., `("sup_gvp_001", "ext_rcpt_20261209_088")`), the service enforces three deterministic outcomes:
+| Submission Case | Identity Match | Business Payload Equivalence | HTTP Response & Inventory Eligibility |
+| :--- | :--- | :--- | :--- |
+| **1. First Delivery** | New `(supplier_id, external_receipt_ref)` | Valid new receipt (`210` crates) | **`201 Created`** — Persists the single canonical receipt eligible for inventory reconciliation. |
+| **2. Identical Retry / Replay** | Existing `(supplier_id, external_receipt_ref)` (via same or new `Idempotency-Key`) | Identical (`snapshotId`, `sku`, `unit`, `receivedQuantity = 210`, `receivedAt`) | **`200 OK`** — Returns the existing canonical receipt (`rcpt_20261209_0118`). **Does NOT create a second receipt eligible for inventory-affecting processing.** |
+| **3. Conflicting Duplicate** | Existing `(supplier_id, external_receipt_ref)` | Different business data (e.g., `receivedQuantity = 195` instead of `210`) | **`409 Conflict`** (`DUPLICATE_EXTERNAL_RECEIPT_CONFLICT`) — Rejects the conflicting payload so operators investigate. **Does NOT create a second receipt eligible for inventory-affecting processing.** |
 ---
-## 4. Chosen Two-Layer Defense & Deterministic Response Matrix
-HarvestLedger combines a **stable external reference** (`warehouse_id` + `source_message_id`) with an HTTP **`Idempotency-Key`** backed by database uniqueness constraints:
-1. **Transport Retry (`Idempotency-Key` matches + identical payload hash):**
-   - The second concurrent or delayed request waits on the unique index lock, sees the committed `idempotency_records` row with an identical `request_fingerprint`, and returns **`200 OK`** with the exact original receipt JSON (`rcpt_20261209_0118`).
-2. **Repeated Upstream Message (`New Idempotency-Key` + existing `(warehouse_id, source_message_id)` + identical business fields):**
-   - If a scheduler re-sends `msg_ndc_20261209_088` under a fresh `Idempotency-Key`, the `UNIQUE (warehouse_id, source_message_id)` constraint prevents a second insert and returns **`200 OK`** referencing the canonical stored receipt.
-3. **Conflicting Duplicate (`Same Idempotency-Key` or `(warehouse_id, source_message_id)` + altered payload):**
-   - If the fingerprint or quantity differs (e.g., `195` crates instead of `210` crates), the service rejects the request with **`409 Conflict`** so operators or upstream systems immediately investigate the discrepancy.
+## 4. Executable-Ready PostgreSQL Constraint & Proof SQL
+Because the current service baseline does not yet run a live PostgreSQL instance in CI/test runs, the executable-ready DDL and concurrency proof SQL below define the exact database boundary to be applied when migrations are introduced:
+    -- 1. Executable-ready DDL enforcing supplier-scoped external receipt uniqueness
+    CREATE TABLE IF NOT EXISTS warehouse_receipts (
+      receipt_id            VARCHAR(64)  PRIMARY KEY,
+      snapshot_id           VARCHAR(64)  NOT NULL,
+      supplier_id           VARCHAR(64)  NOT NULL,
+      external_receipt_ref  VARCHAR(128) NOT NULL,
+      warehouse_id          VARCHAR(64)  NOT NULL,
+      sku                   VARCHAR(64)  NOT NULL,
+      unit                  VARCHAR(32)  NOT NULL,
+      received_quantity     INTEGER      NOT NULL CHECK (received_quantity >= 0),
+      received_at           TIMESTAMPTZ  NOT NULL,
+      created_at            TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+      CONSTRAINT uq_warehouse_receipts_supplier_external_ref
+        UNIQUE (supplier_id, external_receipt_ref)
+    );
+    -- 2. Executable-ready proof query: Session 1 succeeds; Session 2 blocks on unique index lock
+    --    and fails with SQLSTATE 23505 (unique_violation), which the service maps to 200 OK or 409 Conflict.
+    INSERT INTO warehouse_receipts (
+      receipt_id, snapshot_id, supplier_id, external_receipt_ref,
+      warehouse_id, sku, unit, received_quantity, received_at
+    ) VALUES (
+      'rcpt_20261209_0118', 'snap_20261209_0042', 'sup_gvp_001', 'ext_rcpt_20261209_088',
+      'wh_ndc_014', 'sku_tomato_roma_crate', 'crates', 210, '2026-12-09T11:15:00Z'
+    );
+    -- Competing insert with identical (supplier_id, external_receipt_ref) triggers SQLSTATE 23505:
+    -- ERROR: duplicate key value violates unique constraint "uq_warehouse_receipts_supplier_external_ref"
 ---
-## 5. Repeatable Synthetic Concurrency Verification
-To make this defense reproducible without requiring external production infrastructure, `tests/duplicate-receipt-concurrency.test.ts` executes a synthetic parallel burst (`Promise.all`) of **10 concurrent submissions** for the Northside Distribution Centre tomato receipt (`wh_ndc_014`, `sourceMessageId = msg_ndc_20261209_088`, `210` crates against `240` reported crates):
-- **Application-only check simulation (with realistic async I/O yield between check and insert):** Fails the invariant — multiple concurrent workers pass the check simultaneously and persist duplicate receipts (`> 1` receipt stored, inflating received totals).
-- **Database-enforced unique constraint + idempotency guard:** Passes the invariant across repeated runs — `1` request receives `201 Created`, `9` concurrent duplicates receive `200 OK` with the identical `receiptId`, only `1` receipt row and `1` reconciliation result (`variance = -30`, `DISCREPANCY_SHORTAGE`) exist, and a conflicting concurrent payload (`195` crates) is rejected with `409 Conflict`.
-Run the repeatable verification test anytime with:
+## 5. Deferred PostgreSQL Integration-Test Plan
+Once the PostgreSQL schema migration and `DATABASE_URL` test harness are enabled in the upcoming database sprint, this design will be verified against a real PostgreSQL instance using the following deferred integration test suite (`tests/integration/warehouse-receipts-db.integration.test.ts`):
+1. **Test 1 — Concurrent Multi-Connection Burst (`Promise.all` across 10 `pg.Pool` clients):**
+   - Fire 10 simultaneous `POST /api/v1/warehouse-receipts` requests (simulating multiple application instances) with `supplierId = "sup_gvp_001"` and `externalReceiptRef = "ext_rcpt_20261209_088"` (`210` crates).
+   - **Expected PostgreSQL Outcome:** Exactly 1 `INSERT` commits (`201 Created`); the remaining 9 transactions serialize on `uq_warehouse_receipts_supplier_external_ref`, catch `23505`, read the committed canonical row, and return `200 OK`. `SELECT COUNT(*) FROM warehouse_receipts WHERE supplier_id = 'sup_gvp_001' AND external_receipt_ref = 'ext_rcpt_20261209_088'` equals **`1`**.
+2. **Test 2 — Conflicting Duplicate Rejection (`409 Conflict`):**
+   - Submit a follow-up request with `supplierId = "sup_gvp_001"`, `externalReceiptRef = "ext_rcpt_20261209_088"`, and altered `receivedQuantity = 195`.
+   - **Expected PostgreSQL Outcome:** Rejected with `409 Conflict`; row count remains **`1`** and inventory-affecting reconciliation quantity remains `210` crates (`variance = -30`).
+---
+## 6. Repeatable In-Memory Concurrency Verification (Current Baseline)
+Until PostgreSQL migrations are added, `tests/duplicate-receipt-concurrency.test.ts` provides a repeatable synthetic benchmark comparing an application-only `(supplier_id, external_receipt_ref)` lookup against a constraint-enforcing store across 10 parallel requests:
     npm test -- tests/duplicate-receipt-concurrency.test.ts
