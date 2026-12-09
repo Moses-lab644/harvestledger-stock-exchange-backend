@@ -35,7 +35,8 @@ export const v1ExchangeRoutes: FastifyPluginAsync = async (
   app: FastifyInstance
 ) => {
   app.setErrorHandler((err, _request, reply) => {
-    const statusCode = err.statusCode ?? 500;
+    const fastifyErr = err as { statusCode?: number; message?: string };
+    const statusCode = fastifyErr.statusCode ?? 500;
     const code =
       statusCode === 415
         ? 'UNSUPPORTED_MEDIA_TYPE'
@@ -45,7 +46,7 @@ export const v1ExchangeRoutes: FastifyPluginAsync = async (
     return reply.code(statusCode).send({
       error: {
         code,
-        message: err.message,
+        message: fastifyErr.message ?? 'Internal Server Error',
       },
     });
   });
@@ -101,3 +102,4 @@ export const v1ExchangeRoutes: FastifyPluginAsync = async (
     }
   );
 };
+
