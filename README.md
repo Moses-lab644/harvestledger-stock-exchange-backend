@@ -65,3 +65,5 @@ Expected response (`HTTP 200 OK`):
 - [Duplicate-Receipt Protection Design](docs/architecture/duplicate-receipt-protection.md): Defends database-backed uniqueness and idempotency over application-only checks with repeatable concurrency verification.
 
 - [Supplier-Product Membership Specification](docs/architecture/supplier-product-membership.md): Defines composite uniqueness, foreign keys, SQL migration sketch, and validation rules distinguishing missing IDs from unauthorized supplier-product pairings.
+
+- [Stock-Exchange Relational Model & Schema Decision](docs/architecture/stock-exchange-relational-model.md): Defines the conceptual ER model, authoritative inventory ledger effects, relational keys/constraints, SQL DDL examples, and end-to-end shipment trace.
