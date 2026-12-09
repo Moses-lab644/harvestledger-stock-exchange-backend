@@ -47,3 +47,7 @@ npm run coverage   # run tests with a coverage report (written to coverage/)
 - **Vitest "Cannot find native binding"**: delete `node_modules` and `package-lock.json`, run `npm install`
   again, and check that `node -v` is 20.12 or newer.
 - **PowerShell**: `rm -rf` does not work; use `Remove-Item -Recurse -Force node_modules`.
+## 4. Database Migrations
+See [PostgreSQL Migration Workflow, Recovery & Ordering Rules](docs/database/migrations.md) for 
+pm run db:migrate, 
+pm run db:status, and restricted local database reset instructions.

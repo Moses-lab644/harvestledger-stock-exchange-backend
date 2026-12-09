@@ -1,17 +1,54 @@
-﻿# PostgreSQL Migration Workflow & Ordering Rules
-## 1. Local Configuration (No Committed Secrets)
-Database migrations read `DATABASE_URL` via `loadDatabaseConfig()` (`src/config/database.ts`). Never commit `.env` or real credentials to Git:
-1. Copy the placeholder template locally:
-       cp .env.example .env
-2. Update `DATABASE_URL` inside your local `.env` (ignored by `.gitignore`) to point to your local PostgreSQL database, or supply it directly in your shell:
-       DATABASE_URL="postgresql://harvest_dev:local-password@localhost:5432/harvestledger_dev" npm run db:migrate
-## 2. Migration Commands
-- **Apply all pending migrations in order:**
-      npm run db:migrate
-  Creates the `schema_migrations` tracking table if it does not exist, executes each pending `db/migrations/NNNN_*.sql` file inside its own transaction (`BEGIN` ... `COMMIT`), and records its `version` and SHA-256 `checksum`. Re-running `npm run db:migrate` is safe and idempotent—already-applied migrations are skipped.
+﻿# PostgreSQL Migration Workflow, Recovery & Ordering Rules
+## 1. Local Configuration & Process Environment
+Database migration commands (`npm run db:migrate`, `npm run db:status`, and `npm run db:reset`) read `DATABASE_URL` directly from the **process environment** (`process.env.DATABASE_URL`) via `loadDatabaseConfig()` (`src/config/database.ts`).
+> **Important:** Simply saving `.env` on disk does **not** automatically load `DATABASE_URL` into the migration CLI's process environment. Supply `DATABASE_URL` explicitly in your shell session or load `.env` when invoking the command:
+- **Tracked placeholder template (`.env.example`):**
+  ```env
+  DATABASE_URL=postgresql://harvest_dev:change-me-local-only@localhost:5432/harvestledger_dev
+  ```
+  Never commit real credentials or `.env` to Git. See `docs/local-setup.md` for creating the local `harvest_dev` role and dedicated `harvestledger_dev` database.
+- **Supplying `DATABASE_URL` in your shell (Bash / macOS / Linux):**
+  ```bash
+  DATABASE_URL="postgresql://harvest_dev:change-me-local-only@localhost:5432/harvestledger_dev" npm run db:migrate
+  ```
+- **Supplying `DATABASE_URL` in PowerShell (Windows):**
+  ```powershell
+  \$env:DATABASE_URL = "postgresql://harvest_dev:change-me-local-only@localhost:5432/harvestledger_dev"
+  npm run db:migrate
+  ```
+---
+## 2. Standard Migration Commands
+- **Apply pending migrations in order:**
+  ```bash
+  npm run db:migrate
+  ```
+  Ensures `schema_migrations` exists, runs each unapplied `db/migrations/NNNN_*.sql` file inside its own database transaction (`BEGIN` ... `COMMIT`), and records its `version` and SHA-256 `checksum`. Re-running `npm run db:migrate` is idempotent and skips already-applied versions.
 - **Verify current schema migration state:**
-      npm run db:status
-  Reports which migrations have already been applied (with timestamps) and which migration files are still pending.
-## 3. Migration Ordering & Immutability Rule
-1. **Strict Sequential Ordering (`NNNN_description.sql`):** Every SQL migration file in `db/migrations/` must use a unique, zero-padded four-digit prefix (`0001_initial_schema.sql`, `0002_add_indexes.sql`, etc.). The runner sorts migrations lexicographically and applies them strictly in ascending version order so every developer and deployment environment converges on the identical schema.
-2. **Never Edit Shared or Applied Migrations:** Once a migration has been committed/shared or applied outside a disposable local database, **never modify or delete that `.sql` file**. Always create a new higher-numbered migration file (e.g., `0002_...sql`) to alter tables, indexes, or constraints. The migration runner verifies a SHA-256 checksum for every applied migration and aborts immediately if an already-applied file has been altered.
+  ```bash
+  npm run db:status
+  ```
+  Prints the sanitized database target (`user@host:port/database`, never the password), the list of applied migrations with timestamps, and any pending migrations.
+---
+## 3. Dedicated Local Database Reset (Destructive — Local Dev/Test Only)
+> **WARNING — PERMANENT DATA LOSS:** Resetting drops the entire `public` schema (`DROP SCHEMA public CASCADE`) and destroys **all tables and data** in the target database before re-applying migrations from `0001_initial_schema.sql`. Never run a reset against shared, staging, or production databases.
+To prevent accidental data loss in other databases, `npm run db:reset` enforces **two mandatory safety guards**:
+1. Requires explicit confirmation via `--confirm-local-reset` (or `CONFIRM_LOCAL_RESET=true`).
+2. Refuses to execute unless `DATABASE_URL` points to `localhost` (`127.0.0.1` / `::1`) **and** targets only a dedicated disposable local database (`harvestledger_dev` or `harvestledger_test`). All other databases remain untouched.
+### Reset Sequence for a Disposable Local Database
+```bash
+# 1. Confirm DATABASE_URL points only to your disposable local database
+export DATABASE_URL="postgresql://harvest_dev:change-me-local-only@localhost:5432/harvestledger_dev"
+# 2. Drop and recreate the local public schema, then re-apply all migrations
+npm run db:reset -- --confirm-local-reset
+# 3. Verify clean migration state (0 pending, all migrations applied)
+npm run db:status
+```
+---
+## 4. Migration Ordering, Rollback & Immutability Rules
+1. **Sequential Naming & Ordering (`NNNN_description.sql`):**
+   Every migration in `db/migrations/` uses a unique, zero-padded 4-digit prefix (`0001_initial_schema.sql`, `0002_...sql`). Migrations run strictly in ascending lexicographical order so every developer and deployment environment converges on the exact same schema.
+2. **Automatic Transaction Rollback on Failure:**
+   Each migration runs inside an explicit `BEGIN` / `COMMIT` transaction. If any SQL statement fails partway through a migration, the runner executes `ROLLBACK` so partial DDL changes are not left behind and the failed migration is not recorded in `schema_migrations`.
+3. **Recovery Expectations — Never Edit Shared or Applied Migrations:**
+   - **Local-only mistake (not yet shared):** If a new migration fails or needs adjustment on your own disposable local database before sharing, fix the unapplied SQL file (or reset your disposable local `harvestledger_dev` database with `npm run db:reset -- --confirm-local-reset`) and re-run `npm run db:migrate`.
+   - **Shared or already-applied migration:** Once a migration has been committed/shared or applied outside a disposable local database, **never edit or delete that `.sql` file**. Create a new higher-numbered forward migration (e.g., `0002_add_index.sql`) to evolve or correct the schema. The runner verifies a SHA-256 checksum on every applied migration and aborts if an already-applied file was altered.

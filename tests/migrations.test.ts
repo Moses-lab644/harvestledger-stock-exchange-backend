@@ -6,15 +6,12 @@ import {
   applyMigrations,
   getMigrationStatus,
   loadMigrationFiles,
+  resetLocalDatabase,
   QueryResultLike,
   SqlExecutor,
 } from '../src/db/migrator.js';
-import { ConfigError } from '../src/config/database.js';
+import { ConfigError, loadDatabaseConfig } from '../src/config/database.js';
 import { runMigrationCli } from '../src/db/migrate.js';
-/**
- * In-memory PostgreSQL migration-state harness verifying transaction boundaries,
- * schema_migrations tracking, ordering, idempotency, and checksum immutability.
- */
 class FakePostgresExecutor implements SqlExecutor {
   public appliedRows: Array<{
     version: string;
@@ -22,6 +19,7 @@ class FakePostgresExecutor implements SqlExecutor {
     applied_at: Date;
   }> = [];
   public executedMigrationSql: string[] = [];
+  public schemaResetCount = 0;
   private stagedRows: Array<{
     version: string;
     checksum: string;
@@ -30,6 +28,18 @@ class FakePostgresExecutor implements SqlExecutor {
   private stagedSql: string[] = [];
   async query(sql: string, params: unknown[] = []): Promise<QueryResultLike> {
     const trimmed = sql.trim();
+    if (trimmed === 'DROP SCHEMA IF EXISTS public CASCADE') {
+      this.appliedRows = [];
+      this.executedMigrationSql = [];
+      this.schemaResetCount += 1;
+      return { rows: [] };
+    }
+    if (
+      trimmed === 'CREATE SCHEMA public' ||
+      trimmed === 'GRANT ALL ON SCHEMA public TO CURRENT_USER'
+    ) {
+      return { rows: [] };
+    }
     if (trimmed === 'BEGIN') {
       this.stagedRows = [...this.appliedRows];
       this.stagedSql = [];
@@ -88,7 +98,7 @@ class FakePostgresExecutor implements SqlExecutor {
     return { rows: [] };
   }
 }
-describe('PostgreSQL Migration Workflow & Runner', () => {
+describe('PostgreSQL Migration Workflow, Status & Restricted Local Reset', () => {
   let tempDir: string;
   beforeEach(async () => {
     tempDir = await mkdtemp(join(tmpdir(), 'harvestledger-migrations-'));
@@ -113,11 +123,9 @@ describe('PostgreSQL Migration Workflow & Runner', () => {
       'CREATE TABLE first_table (id INT PRIMARY KEY);'
     );
     const db = new FakePostgresExecutor();
-    // Check status before applying
     const initialStatus = await getMigrationStatus(db, tempDir);
     expect(initialStatus.applied).toEqual([]);
     expect(initialStatus.pending).toEqual(['0001_first', '0002_second']);
-    // First run applies 0001 then 0002 in order
     const firstRun = await applyMigrations(db, tempDir);
     expect(firstRun).toEqual({
       newlyApplied: ['0001_first', '0002_second'],
@@ -127,13 +135,11 @@ describe('PostgreSQL Migration Workflow & Runner', () => {
       'CREATE TABLE first_table (id INT PRIMARY KEY);',
       'CREATE TABLE second_table (id INT PRIMARY KEY);',
     ]);
-    // Second run is idempotent: skips both
     const secondRun = await applyMigrations(db, tempDir);
     expect(secondRun).toEqual({
       newlyApplied: [],
       alreadyApplied: ['0001_first', '0002_second'],
     });
-    // Status after applying shows 2 applied and 0 pending
     const postStatus = await getMigrationStatus(db, tempDir);
     expect(postStatus.applied).toHaveLength(2);
     expect(postStatus.pending).toEqual([]);
@@ -143,7 +149,6 @@ describe('PostgreSQL Migration Workflow & Runner', () => {
     await writeFile(filePath, 'CREATE TABLE first_table (id INT PRIMARY KEY);');
     const db = new FakePostgresExecutor();
     await applyMigrations(db, tempDir);
-    // Mutate already-applied migration file
     await writeFile(
       filePath,
       'CREATE TABLE first_table (id INT PRIMARY KEY, extra TEXT);'
@@ -167,7 +172,49 @@ describe('PostgreSQL Migration Workflow & Runner', () => {
     );
     expect(db.appliedRows.map((r) => r.version)).toEqual(['0001_ok']);
   });
-  it('requires valid DATABASE_URL configuration before connecting', async () => {
+  it('resets only confirmed dedicated local databases (harvestledger_dev / harvestledger_test) and blocks unsafe targets', async () => {
+    await writeFile(
+      join(tempDir, '0001_first.sql'),
+      'CREATE TABLE first_table (id INT PRIMARY KEY);'
+    );
+    const db = new FakePostgresExecutor();
+    const devConfig = loadDatabaseConfig({
+      DATABASE_URL:
+        'postgresql://harvest_dev:change-me-local-only@localhost:5432/harvestledger_dev',
+    });
+    // 1. Blocks unconfirmed reset
+    await expect(
+      resetLocalDatabase(db, devConfig, tempDir, false)
+    ).rejects.toThrow('--confirm-local-reset');
+    // 2. Blocks non-local host even when confirmed
+    const remoteConfig = loadDatabaseConfig({
+      DATABASE_URL:
+        'postgresql://harvest_dev:change-me-local-only@https://example.com',
+    });
+    await expect(
+      resetLocalDatabase(db, remoteConfig, tempDir, true)
+    ).rejects.toThrow('non-local host');
+    // 3. Blocks non-disposable database name even on localhost
+    const otherDbConfig = loadDatabaseConfig({
+      DATABASE_URL:
+        'postgresql://harvest_dev:change-me-local-only@localhost:5432/harvestledger_staging',
+    });
+    await expect(
+      resetLocalDatabase(db, otherDbConfig, tempDir, true)
+    ).rejects.toThrow('restricted to dedicated local databases');
+    // 4. Succeeds on confirmed localhost harvestledger_dev and re-applies migrations cleanly
+    await applyMigrations(db, tempDir);
+    const resetResult = await resetLocalDatabase(db, devConfig, tempDir, true);
+    expect(db.schemaResetCount).toBe(1);
+    expect(resetResult).toEqual({
+      newlyApplied: ['0001_first'],
+      alreadyApplied: [],
+    });
+    const statusAfterReset = await getMigrationStatus(db, tempDir);
+    expect(statusAfterReset.applied).toHaveLength(1);
+    expect(statusAfterReset.pending).toEqual([]);
+  });
+  it('requires valid DATABASE_URL configuration in process environment before connecting', async () => {
     await expect(runMigrationCli('status', {})).rejects.toThrow(ConfigError);
   });
 });

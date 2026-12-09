@@ -1,6 +1,7 @@
 ﻿import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { DatabaseConfig } from '../config/database.js';
 export interface QueryResultLike {
   rows: Record<string, unknown>[];
 }
@@ -18,9 +19,34 @@ export interface MigrationStatusReport {
   pending: string[];
 }
 const MIGRATION_FILE_PATTERN = /^(\d{4}_[a-z0-9_]+)\.sql$/;
+const ALLOWED_LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1']);
+const ALLOWED_DISPOSABLE_DATABASES = new Set([
+  'harvestledger_dev',
+  'harvestledger_test',
+]);
 export function computeChecksum(sql: string): string {
   const normalized = sql.replace(/\r\n/g, '\n');
   return createHash('sha256').update(normalized, 'utf8').digest('hex');
+}
+export function assertSafeDisposableTarget(
+  config: DatabaseConfig,
+  confirmed: boolean
+): void {
+  if (!confirmed) {
+    throw new Error(
+      'Refusing to reset database without explicit confirmation. Pass --confirm-local-reset (or set CONFIRM_LOCAL_RESET=true).'
+    );
+  }
+  if (!ALLOWED_LOCAL_HOSTS.has(config.host.toLowerCase())) {
+    throw new Error(
+      `Refusing to reset non-local host '${config.host}'. Reset is restricted to localhost (127.0.0.1 / ::1).`
+    );
+  }
+  if (!ALLOWED_DISPOSABLE_DATABASES.has(config.database)) {
+    throw new Error(
+      `Refusing to reset database '${config.database}'. Reset is restricted to dedicated local databases: harvestledger_dev, harvestledger_test.`
+    );
+  }
 }
 export async function loadMigrationFiles(
   migrationsDir: string
@@ -138,4 +164,20 @@ export async function getMigrationStatus(
     }
   }
   return { applied, pending };
+}
+/**
+ * Destructively resets ONLY a confirmed, dedicated local disposable database
+ * (harvestledger_dev or harvestledger_test on localhost) and re-applies all migrations.
+ */
+export async function resetLocalDatabase(
+  executor: SqlExecutor,
+  config: DatabaseConfig,
+  migrationsDir: string,
+  confirmed: boolean
+): Promise<{ newlyApplied: string[]; alreadyApplied: string[] }> {
+  assertSafeDisposableTarget(config, confirmed);
+  await executor.query('DROP SCHEMA IF EXISTS public CASCADE');
+  await executor.query('CREATE SCHEMA public');
+  await executor.query('GRANT ALL ON SCHEMA public TO CURRENT_USER');
+  return applyMigrations(executor, migrationsDir);
 }
