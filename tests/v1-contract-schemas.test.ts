@@ -155,16 +155,18 @@ describe('API v1 Fastify JSON Schema Contract', () => {
       url: '/api/v1/stock-snapshots',
       headers: {
         'idempotency-key': 'idem_gvp_xml',
-        'content-type': 'text/plain',
+        'content-type': 'application/xml',
       },
-      payload: 'plain text body',
+      payload: '<snapshot/>',
     });
     expect(res.statusCode).toBe(415);
     expect(res.json()).toEqual({
       error: {
         code: 'UNSUPPORTED_MEDIA_TYPE',
-        message: 'Unsupported Media Type: text/plain',
+        message: 'Unsupported Media Type',
       },
     });
   });
 });
+
+

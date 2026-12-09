@@ -112,7 +112,7 @@ All `4xx` / `5xx` responses—including syntactic validation failures, unsupport
     {
       "error": {
         "code": "UNSUPPORTED_MEDIA_TYPE",
-        "message": "Unsupported Media Type: expected application/json"
+        "message": "Unsupported Media Type"
       }
     }
 | HTTP Status | Stage | Error Code Example | Meaning |
@@ -124,3 +124,4 @@ All `4xx` / `5xx` responses—including syntactic validation failures, unsupport
 | **`409 Conflict`** | Persisted | `DUPLICATE_EXTERNAL_RECEIPT_CONFLICT` | Duplicate `Idempotency-Key` or `(supplierId, externalReceiptRef)` submitted with conflicting payload fields. |
 | **`415 Unsupported Media Type`** | Syntactic | `UNSUPPORTED_MEDIA_TYPE` | Request `Content-Type` header is missing or is not `application/json` (e.g., `text/plain` or `application/xml`). |
 | **`422 Unprocessable Entity`** | Persisted | `UNLINKED_SUPPLIER_PRODUCT` | Unlinked `(supplierId, sku)` membership or receipt attribute mismatch against linked snapshot. |
+
