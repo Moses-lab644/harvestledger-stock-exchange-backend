@@ -1,6 +1,7 @@
 ﻿import { describe, it, expect, afterAll } from 'vitest';
 import { Writable } from 'node:stream';
 import Fastify from 'fastify';
+import { registerCentralErrorHandling } from '../src/errors/http-error-handler.js';
 import { buildApp } from '../src/app.js';
 import { v1StatusRoutes } from '../src/routes/v1/status.js';
 describe('Versioned Health & Discovery API Contract (/api/v1)', () => {
@@ -58,6 +59,7 @@ describe('Versioned Health & Discovery API Contract (/api/v1)', () => {
   });
   it('returns schema-validated 500 INTERNAL_SERVER_ERROR when an unexpected failure occurs on /api/v1/health', async () => {
     const failingApp = Fastify({ logger: false });
+    registerCentralErrorHandling(failingApp);
     failingApp.register(v1StatusRoutes, {
       prefix: '/api/v1',
       checkReadiness: async () => { throw new Error('unexpected probe failure'); },
@@ -69,6 +71,7 @@ describe('Versioned Health & Discovery API Contract (/api/v1)', () => {
     } finally { await failingApp.close(); }
 
     const customStatusApp = Fastify({ logger: false });
+    registerCentralErrorHandling(customStatusApp);
     customStatusApp.register(v1StatusRoutes, {
       prefix: '/api/v1',
       checkReadiness: async () => { throw Object.assign(new Error('probe unavailable'), { statusCode: 503 }); },
@@ -92,5 +95,6 @@ describe('Versioned Health & Discovery API Contract (/api/v1)', () => {
     });
   });
 });
+
 
 
