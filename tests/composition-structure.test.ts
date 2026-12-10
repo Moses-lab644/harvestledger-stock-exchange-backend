@@ -1,31 +1,71 @@
 ﻿import { describe, it, expect, vi } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { resolve } from 'node:path';
 import { buildApp } from '../src/app.js';
 import { loadAppConfig } from '../src/config/app-config.js';
+import { ConfigError } from '../src/config/database.js';
 import { ExchangePersistenceBoundary } from '../src/persistence/exchange-repository.js';
 import { ExchangeApplicationService } from '../src/services/exchange-service.js';
 describe('Fastify Composition Structure & Layer Separation', () => {
-  it('loads HTTP and optional database configuration cleanly via loadAppConfig', () => {
-    const httpOnly = loadAppConfig({ PORT: '4010', HOST: '127.0.0.1' });
-    expect(httpOnly).toEqual({
+  it('accepts unset and valid integer ports while rejecting malformed, fractional, negative, and out-of-range ports', () => {
+    expect(loadAppConfig({})).toEqual({
       environment: 'development',
-      host: '127.0.0.1',
-      port: 4010,
+      host: '0.0.0.0',
+      port: 3000,
     });
-    const withDb = loadAppConfig(
+    const valid = loadAppConfig(
       {
         NODE_ENV: 'production',
         PORT: '8080',
-        HOST: '0.0.0.0',
+        HOST: '127.0.0.1',
         DATABASE_URL: 'postgresql://app_user:secret@db.internal:5432/harvestledger',
       },
       { requireDatabase: true },
     );
-    expect(withDb.database).toMatchObject({
-      host: 'db.internal',
-      port: 5432,
-      database: 'harvestledger',
-      user: 'app_user',
+    expect(valid).toMatchObject({
+      environment: 'production',
+      host: '127.0.0.1',
+      port: 8080,
+      database: {
+        host: 'db.internal',
+        port: 5432,
+        database: 'harvestledger',
+        user: 'app_user',
+      },
     });
+    for (const invalidPort of ['abc', '3000px', '3000.5', '-1', '-8080', '0', '65536', '99999']) {
+      try {
+        loadAppConfig({ PORT: invalidPort });
+        throw new Error(`Expected PORT=${invalidPort} to fail validation`);
+      } catch (err) {
+        expect(err).toBeInstanceOf(ConfigError);
+        expect((err as ConfigError).setting).toBe('PORT');
+      }
+    }
+  });
+  it('aborts server startup before opening a listener when PORT is invalid', () => {
+    const tsxBin = resolve(process.cwd(), 'node_modules', '.bin', process.platform === 'win32' ? 'tsx.cmd' : 'tsx');
+    const result = spawnSync(tsxBin, ['src/server.ts'], {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        PORT: '3000.5',
+        HOST: '127.0.0.1',
+        DATABASE_URL: 'postgresql://harvest_dev:secret@localhost:5432/harvestledger_dev',
+      },
+      encoding: 'utf8',
+      shell: process.platform === 'win32',
+    });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe('');
+    const record = JSON.parse(result.stderr.trim()) as {
+      msg: string;
+      setting: string;
+      reason: string;
+    };
+    expect(record.msg).toBe('Startup aborted: invalid configuration');
+    expect(record.setting).toBe('PORT');
+    expect(record.reason).not.toContain('secret');
   });
   it('executes ExchangeApplicationService workflows directly against ExchangePersistenceBoundary without HTTP', async () => {
     const saveSnapshot = vi.fn().mockResolvedValue({
@@ -43,10 +83,9 @@ describe('Fastify Composition Structure & Layer Separation', () => {
       persistenceMode: 'CONTRACT_PLACEHOLDER',
       createdAt: '2026-12-09T06:30:02Z',
     });
-    const saveReceiptWithReconciliation = vi.fn();
     const persistence: ExchangePersistenceBoundary = {
       snapshots: { saveSnapshot },
-      receipts: { saveReceiptWithReconciliation },
+      receipts: { saveReceiptWithReconciliation: vi.fn() },
     };
     const service = new ExchangeApplicationService(persistence);
     const result = await service.recordStockSnapshot({
