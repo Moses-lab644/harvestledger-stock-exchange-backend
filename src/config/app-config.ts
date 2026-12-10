@@ -1,9 +1,13 @@
-﻿import { ConfigError, DatabaseConfig, loadDatabaseConfig } from './database.js';
+import {
+  ConfigError,
+  PostgresConnectionConfig,
+  loadPostgresConnectionConfig,
+} from './database.js';
 export interface AppConfig {
   environment: string;
   host: string;
   port: number;
-  database?: DatabaseConfig;
+  database?: PostgresConnectionConfig;
 }
 export interface LoadAppConfigOptions {
   requireDatabase?: boolean;
@@ -11,10 +15,6 @@ export interface LoadAppConfigOptions {
 const DEFAULT_PORT = 3000;
 const MIN_PORT = 1;
 const MAX_PORT = 65535;
-/**
- * Parses and validates PORT when supplied, defaulting to 3000 only when unset.
- * Rejects malformed, fractional, negative, zero, and out-of-range values with ConfigError.
- */
 export function parseHttpPort(rawPort: string | undefined): number {
   if (rawPort === undefined || rawPort.trim() === '') {
     return DEFAULT_PORT;
@@ -28,17 +28,18 @@ export function parseHttpPort(rawPort: string | undefined): number {
   }
   const parsed = Number(trimmed);
   if (!Number.isInteger(parsed) || parsed < MIN_PORT || parsed > MAX_PORT) {
-    throw new ConfigError(
-      `PORT must be an integer between ${MIN_PORT} and ${MAX_PORT}.`,
-      'PORT',
-    );
+    throw new ConfigError(`PORT must be an integer between ${MIN_PORT} and ${MAX_PORT}.`, 'PORT');
   }
   return parsed;
 }
-/**
- * Loads and validates HTTP and database configuration for the composition root
- * and startup entry point before any network listener is opened.
- */
+function hasDatabaseEnv(env: NodeJS.ProcessEnv): boolean {
+  return Boolean(
+    env.DATABASE_URL?.trim() ||
+      env.PGHOST?.trim() ||
+      env.PGDATABASE?.trim() ||
+      env.PGUSER?.trim(),
+  );
+}
 export function loadAppConfig(
   env: NodeJS.ProcessEnv = process.env,
   options: LoadAppConfigOptions = {},
@@ -49,11 +50,11 @@ export function loadAppConfig(
     throw new ConfigError('HOST must not be empty when supplied.', 'HOST');
   }
   const host = env.HOST?.trim() || '0.0.0.0';
-  const shouldLoadDb = options.requireDatabase ?? Boolean(env.DATABASE_URL?.trim());
+  const shouldLoadDb = options.requireDatabase ?? hasDatabaseEnv(env);
   return {
     environment,
     host,
     port,
-    ...(shouldLoadDb ? { database: loadDatabaseConfig(env) } : {}),
+    ...(shouldLoadDb ? { database: loadPostgresConnectionConfig(env) } : {}),
   };
 }

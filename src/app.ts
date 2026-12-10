@@ -9,7 +9,13 @@ import {
   PlaceholderExchangePersistence,
 } from './persistence/exchange-repository.js';
 import {
+  CreatePostgresPoolOptions,
+  PostgresPoolLike,
+  createPostgresPool,
+} from './persistence/postgres-pool.js';
+import {
   PersistenceReadinessProbe,
+  PostgresPersistenceReadinessProbe,
   UnconfiguredPersistenceReadinessProbe,
 } from './persistence/readiness.js';
 import { healthRoutes } from './routes/health.js';
@@ -18,22 +24,34 @@ import { v1StatusRoutes } from './routes/v1/status.js';
 import { ExchangeApplicationService } from './services/exchange-service.js';
 export interface BuildAppOptions extends FastifyServerOptions {
   config?: AppConfig;
+  dbPool?: PostgresPoolLike;
+  poolOptions?: CreatePostgresPoolOptions;
   persistence?: ExchangePersistenceBoundary;
   readinessProbe?: PersistenceReadinessProbe;
   exchangeService?: ExchangeApplicationService;
 }
-/**
- * Composition root: wires configuration, request correlation, centralized safe
- * error handling, persistence readiness and repository interfaces, application
- * services, and HTTP route registrars into a configured Fastify application.
- */
 export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
-  const { config: _config, persistence, readinessProbe, exchangeService, ...fastifyOpts } = opts;
-  const resolvedConfig = _config ?? loadAppConfig();
-  void resolvedConfig;
+  const {
+    config,
+    dbPool,
+    poolOptions,
+    persistence,
+    readinessProbe,
+    exchangeService,
+    ...fastifyOpts
+  } = opts;
+  const resolvedConfig = config ?? loadAppConfig();
+  const managedPool: PostgresPoolLike | undefined =
+    dbPool ??
+    (resolvedConfig.database
+      ? createPostgresPool(resolvedConfig.database, poolOptions)
+      : undefined);
   const resolvedPersistence = persistence ?? new PlaceholderExchangePersistence();
   const resolvedReadinessProbe =
-    readinessProbe ?? new UnconfiguredPersistenceReadinessProbe();
+    readinessProbe ??
+    (managedPool
+      ? new PostgresPersistenceReadinessProbe(managedPool)
+      : new UnconfiguredPersistenceReadinessProbe());
   const resolvedService =
     exchangeService ?? new ExchangeApplicationService(resolvedPersistence);
   const app = Fastify({
@@ -50,6 +68,11 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
       },
     },
   } as FastifyServerOptions);
+  if (managedPool) {
+    app.addHook('onClose', async () => {
+      await managedPool.end();
+    });
+  }
   app.addHook('onSend', async (request, reply, payload) => {
     reply.header('x-request-id', request.id);
     return payload;

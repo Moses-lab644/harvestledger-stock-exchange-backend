@@ -40,9 +40,9 @@ export const v1HealthResponseSchema = {
       required: ['status', 'httpReady', 'databaseChecked', 'reason'],
       additionalProperties: false,
       properties: {
-        status: { type: 'string', enum: ['http_ready_only'] },
+        status: { type: 'string', enum: ['ready', 'http_ready_only'] },
         httpReady: { type: 'boolean', enum: [true] },
-        databaseChecked: { type: 'boolean', enum: [false] },
+        databaseChecked: { type: 'boolean' },
         reason: { type: 'string', minLength: 1 },
       },
     },
