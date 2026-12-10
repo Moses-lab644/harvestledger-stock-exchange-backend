@@ -71,3 +71,5 @@ Expected response (`HTTP 200 OK`):
 - [PostgreSQL Migration Workflow](docs/database/migrations.md): Documents 
 pm run db:migrate, 
 pm run db:status, schema_migrations tracking, and the append-only migration ordering rule.
+
+- [Inventory Effects & Reconciliation Representation](docs/architecture/inventory-effects-and-reconciliation.md): Documents separate inventory ledger effects, reconciliation outcomes, and explicit processing-state evidence.
