@@ -1,4 +1,5 @@
-﻿import { FastifyInstance } from 'fastify';
+import { FastifyInstance } from 'fastify';
+import { safeRouteLabel } from './safe-logging.js';
 import { ConfigError } from '../config/database.js';
 import {
   AppError,
@@ -111,7 +112,7 @@ export function registerCentralErrorHandling(app: FastifyInstance): void {
       {
         requestId: request.id,
         method: request.method,
-        url: request.url,
+        route: safeRouteLabel(request),
         statusCode: 404,
         errorCode: 'NOT_FOUND',
       },
@@ -125,7 +126,7 @@ export function registerCentralErrorHandling(app: FastifyInstance): void {
     const logPayload = {
       requestId: request.id,
       method: request.method,
-      url: request.url,
+      route: safeRouteLabel(request),
       statusCode: mapped.statusCode,
       errorCode: mapped.code,
       errorType: mapped.errorType,

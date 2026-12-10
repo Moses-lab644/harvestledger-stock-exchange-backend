@@ -1,4 +1,4 @@
-﻿import { describe, it, expect } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { Writable } from 'node:stream';
 import { buildApp } from '../src/app.js';
 import { ConfigError } from '../src/config/database.js';
@@ -27,7 +27,7 @@ describe('Centralized Safe HTTP Error & Not-Found Handling', () => {
     try {
       const notFoundRes = await app.inject({
         method: 'GET',
-        url: '/api/v1/non-existent-endpoint',
+        url: '/api/v1/non-existent-endpoint?secretToken=leak_me_not',
         headers: { 'x-request-id': 'corr-err-404' },
       });
       expect(notFoundRes.statusCode).toBe(404);
@@ -35,8 +35,10 @@ describe('Centralized Safe HTTP Error & Not-Found Handling', () => {
       expect(notFoundRes.json()).toEqual({ error: 'not_found', message: 'Route not found' });
       expect(logs.find((l) => l.requestId === 'corr-err-404' && l.errorCode === 'NOT_FOUND')).toMatchObject({
         requestId: 'corr-err-404',
+        route: '(unmatched)',
         statusCode: 404,
       });
+      expect(JSON.stringify(logs)).not.toContain('leak_me_not');
       const validationRes = await app.inject({
         method: 'POST',
         url: '/api/v1/stock-snapshots',

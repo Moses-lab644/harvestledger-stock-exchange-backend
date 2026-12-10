@@ -1,8 +1,9 @@
-﻿import { randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import Fastify, { FastifyInstance, FastifyServerOptions } from 'fastify';
 import { AppConfig, loadAppConfig } from './config/app-config.js';
 import { API_V1_PREFIX } from './contracts/v1/schemas.js';
 import { registerCentralErrorHandling } from './errors/http-error-handler.js';
+import { safeRouteLabel, withSafeRequestSerializer } from './errors/safe-logging.js';
 import {
   ExchangePersistenceBoundary,
   PlaceholderExchangePersistence,
@@ -27,6 +28,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     requestIdHeader: 'x-request-id',
     genReqId: () => randomUUID(),
     ...fastifyOpts,
+    logger: withSafeRequestSerializer(fastifyOpts.logger),
     ajv: {
       ...fastifyOpts.ajv,
       customOptions: {
@@ -45,7 +47,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
       {
         requestId: request.id,
         method: request.method,
-        url: request.url,
+        route: safeRouteLabel(request),
         statusCode: reply.statusCode,
       },
       'HTTP request completed',

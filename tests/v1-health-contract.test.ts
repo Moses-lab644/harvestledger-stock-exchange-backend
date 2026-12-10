@@ -1,4 +1,4 @@
-﻿import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll } from 'vitest';
 import { Writable } from 'node:stream';
 import Fastify from 'fastify';
 import { registerCentralErrorHandling } from '../src/errors/http-error-handler.js';
@@ -46,7 +46,7 @@ describe('Versioned Health & Discovery API Contract (/api/v1)', () => {
     expect(logs.find((e) => e.requestId === customId && e.msg === 'HTTP request completed')).toMatchObject({
       requestId: customId,
       method: 'GET',
-      url: '/api/v1/health',
+      route: '/api/v1/health',
       statusCode: 200,
     });
   });
