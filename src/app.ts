@@ -2,6 +2,7 @@
 import Fastify, { FastifyInstance, FastifyServerOptions } from 'fastify';
 import { AppConfig, loadAppConfig } from './config/app-config.js';
 import { API_V1_PREFIX } from './contracts/v1/schemas.js';
+import { registerCentralErrorHandling } from './errors/http-error-handler.js';
 import {
   ExchangePersistenceBoundary,
   PlaceholderExchangePersistence,
@@ -15,11 +16,6 @@ export interface BuildAppOptions extends FastifyServerOptions {
   persistence?: ExchangePersistenceBoundary;
   exchangeService?: ExchangeApplicationService;
 }
-/**
- * Composition root: wires configuration, request correlation, structured logging,
- * persistence interfaces, application services, and HTTP route registrars into a
- * configured Fastify application instance without binding to a network socket.
- */
 export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   const { config: _config, persistence, exchangeService, ...fastifyOpts } = opts;
   const resolvedConfig = _config ?? loadAppConfig();
@@ -55,18 +51,12 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
       'HTTP request completed',
     );
   });
+  registerCentralErrorHandling(app);
   app.register(healthRoutes);
   app.register(v1StatusRoutes, { prefix: API_V1_PREFIX });
   app.register(v1ExchangeRoutes, {
     prefix: API_V1_PREFIX,
     exchangeService: resolvedService,
-  });
-  app.setNotFoundHandler((request, reply) => {
-    request.log.warn(
-      { requestId: request.id, method: request.method, url: request.url, statusCode: 404 },
-      'Route not found',
-    );
-    return reply.code(404).send({ error: 'not_found', message: 'Route not found' });
   });
   return app;
 }

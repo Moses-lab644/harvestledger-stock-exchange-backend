@@ -24,21 +24,6 @@ export const v1StatusRoutes: FastifyPluginAsync<V1StatusRouteOptions> = async (
   opts,
 ) => {
   const checkReadiness = opts.checkReadiness ?? defaultReadinessCheck;
-  app.setErrorHandler((err, _request, reply) => {
-    const fastifyErr = err as { statusCode?: number; validation?: unknown; message?: string };
-    const isValidationError = fastifyErr.statusCode === 400 || Boolean(fastifyErr.validation);
-    const statusCode = isValidationError ? 400 : 500;
-    const code = statusCode === 400 ? 'VALIDATION_ERROR' : 'INTERNAL_SERVER_ERROR';
-    return reply.code(statusCode).send({
-      error: {
-        code,
-        message:
-          statusCode === 400
-            ? (fastifyErr.message ?? 'Validation Error')
-            : 'Internal Server Error',
-      },
-    });
-  });
   app.get('/', { schema: getV1DiscoveryRouteSchema }, async (request, reply) => {
     return reply.code(200).send({
       service: 'harvestledger-exchange-api',
