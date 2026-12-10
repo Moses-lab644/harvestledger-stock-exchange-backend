@@ -64,3 +64,19 @@ HarvestLedger applies forward-only SQL migrations in lexicographical order via t
     ✓ tests/domain-migration-seed.test.ts (4 tests)
     Test Files  14 passed (14)
          Tests  61 passed (61)
+| Downstream processing & follow-up | `reconciliation_results` | `processing_state IN ('PENDING_RECONCILIATION', 'COMPLETED', 'FAILED')`, `follow_up_status IN ('NOT_REQUIRED', 'OPEN', 'IN_REVIEW', 'RESOLVED')`, `failure_reason`. |
+## 3. Intentionally Unimplemented Next-Sprint Scope
+1. **Transactional Receipt Workflow:** Wiring `POST /api/v1/warehouse-receipts` (and `POST /api/v1/stock-snapshots`) to execute inside a PostgreSQL transaction that persists `warehouse_receipts`, posts `inventory_ledger_entries`, and records `reconciliation_results`.
+2. **Idempotent Submission Handling:** Persisting `idempotency-key` header request fingerprints and returning stored HTTP responses for transport retries alongside database uniqueness protections.
+3. **Stale-Snapshot Policy:** Application-level rules that detect late-arriving supplier snapshots, expire stale `PENDING_RECEIPT` records, or mark superseded snapshots (`SUPERSEDED`).
+4. **Reconciliation Matching Engine:** Application logic that selects the governing open snapshot for an arriving dock receipt, pairs split deliveries, evaluates acceptable variance tolerances, and advances `follow_up_status`.
+## 4. Recorded PostgreSQL 16 Integration Verification (`harvestledger_test`)
+    $ DATABASE_URL="postgresql://harvest_dev:change-me-local-only@localhost:5432/harvestledger_test" TEST_DB_RESET=true npm test
+    ✓ tests/end-to-end-schema-plan.test.ts (2 tests)
+      ✓ executes the production db:migrate command from an empty schema, verifies idempotent re-run, and verifies every link in the trace
+      ✓ rejects broken references, invalid quantities/math, duplicate identities, and invalid processing states
+    ✓ tests/operational-query-tuning.test.ts (3 tests)
+    ✓ tests/inventory-effects-reconciliation.test.ts (4 tests)
+    ✓ tests/domain-migration-seed.test.ts (4 tests)
+    Test Files  14 passed (14)
+         Tests  61 passed (61)

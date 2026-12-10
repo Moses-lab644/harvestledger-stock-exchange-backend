@@ -26,9 +26,7 @@ describe('End-to-End Schema Plan & PostgreSQL Migration Verification', () => {
       assertSafeTestResetTarget(config, process.env, effectiveTarget);
       await client.connect();
       try {
-        // Start from a completely empty schema on the dedicated test database
         await client.query('DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO CURRENT_USER;');
-        // Exercise the production migration command (`npm run db:migrate` -> `tsx src/db/migrate.ts up`)
         const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
         const firstMigrateOut = execFileSync(npmCmd, ['run', 'db:migrate'], {
           cwd: process.cwd(),
@@ -44,7 +42,6 @@ describe('End-to-End Schema Plan & PostgreSQL Migration Verification', () => {
           '0003_inventory_effects_and_reconciliation',
           '0004_integrity_and_operational_indexes',
         ]);
-        // Re-running the production migration command is idempotent
         const secondMigrateOut = execFileSync(npmCmd, ['run', 'db:migrate'], {
           cwd: process.cwd(),
           env: { ...process.env, DATABASE_URL: config.connectionString },
@@ -52,7 +49,6 @@ describe('End-to-End Schema Plan & PostgreSQL Migration Verification', () => {
           shell: process.platform === 'win32',
         });
         expect(secondMigrateOut).toMatch(/0|none|up to date|already applied/i);
-        // Traceable end-to-end synthetic scenario verifying every relationship link directly
         await client.query('BEGIN');
         try {
           await client.query("INSERT INTO suppliers (supplier_id, supplier_code, name, status) VALUES ('sup_e2e_010', 'SUP-E2E-010', 'Highland Orchard Co', 'ACTIVE')");
@@ -62,7 +58,6 @@ describe('End-to-End Schema Plan & PostgreSQL Migration Verification', () => {
           await client.query("INSERT INTO warehouse_receipts (receipt_id, snapshot_id, supplier_id, sku, source_message_id, external_receipt_ref, warehouse_id, unit, received_quantity, received_at, created_at) VALUES ('rcpt_e2e_010', 'snap_e2e_010', 'sup_e2e_010', 'sku_pear_bartlett_box', 'msg_wh_e2e_010', 'ext_wh_e2e_010', 'wh_ndc_014', 'boxes', 115, '2026-12-10T10:30:00Z', '2026-12-10T10:30:03Z')");
           await client.query("INSERT INTO inventory_ledger_entries (ledger_entry_id, receipt_id, warehouse_id, sku, unit, quantity_delta, effect_type, effect_status, source_message_id, posted_at) VALUES ('led_e2e_010', 'rcpt_e2e_010', 'wh_ndc_014', 'sku_pear_bartlett_box', 'boxes', 115, 'RECEIPT_INTAKE', 'POSTED', 'msg_wh_e2e_010', '2026-12-10T10:30:04Z')");
           await client.query("INSERT INTO reconciliation_results (reconciliation_id, receipt_id, snapshot_id, reported_quantity, received_quantity, variance_quantity, status, processing_state, follow_up_status, reconciled_at) VALUES ('rec_e2e_010', 'rcpt_e2e_010', 'snap_e2e_010', 120, 115, -5, 'DISCREPANCY_SHORTAGE', 'COMPLETED', 'OPEN', '2026-12-10T10:30:04Z')");
-          // Join every link directly: receipt -> snapshot, snapshot -> supplier_products -> supplier & product, receipt -> supplier & product, ledger -> receipt, reconciliation -> receipt & snapshot
           const traceRes = await client.query(`
             SELECT
               wr.snapshot_id AS receipt_snapshot_id,
@@ -82,25 +77,12 @@ describe('End-to-End Schema Plan & PostgreSQL Migration Verification', () => {
               rr.status,
               rr.follow_up_status
             FROM warehouse_receipts wr
-            JOIN stock_snapshots ss
-              ON ss.snapshot_id = wr.snapshot_id
-             AND ss.supplier_id = wr.supplier_id
-             AND ss.sku = wr.sku
-            JOIN supplier_products sp
-              ON sp.supplier_id = ss.supplier_id
-             AND sp.sku = ss.sku
-            JOIN suppliers s
-              ON s.supplier_id = sp.supplier_id
-            JOIN products p
-              ON p.sku = sp.sku
-            JOIN inventory_ledger_entries ile
-              ON ile.receipt_id = wr.receipt_id
-             AND ile.sku = wr.sku
-             AND ile.warehouse_id = wr.warehouse_id
-             AND ile.effect_type = 'RECEIPT_INTAKE'
-            JOIN reconciliation_results rr
-              ON rr.receipt_id = wr.receipt_id
-             AND rr.snapshot_id = ss.snapshot_id
+            JOIN stock_snapshots ss ON ss.snapshot_id = wr.snapshot_id AND ss.supplier_id = wr.supplier_id AND ss.sku = wr.sku
+            JOIN supplier_products sp ON sp.supplier_id = ss.supplier_id AND sp.sku = ss.sku
+            JOIN suppliers s ON s.supplier_id = sp.supplier_id
+            JOIN products p ON p.sku = sp.sku
+            JOIN inventory_ledger_entries ile ON ile.receipt_id = wr.receipt_id AND ile.sku = wr.sku AND ile.warehouse_id = wr.warehouse_id AND ile.effect_type = 'RECEIPT_INTAKE'
+            JOIN reconciliation_results rr ON rr.receipt_id = wr.receipt_id AND rr.snapshot_id = ss.snapshot_id
             WHERE wr.receipt_id = 'rcpt_e2e_010'
           `);
           expect(traceRes.rows).toEqual([{
