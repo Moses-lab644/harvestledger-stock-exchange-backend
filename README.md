@@ -84,3 +84,4 @@ pm run db:status, schema_migrations tracking, and the append-only migration orde
 
 - [V1 API Schema Map & Migration Plan](docs/database/schema-map-and-migration-plan.md): Connects v1 API contract fields to PostgreSQL persistence tables/constraints and defines the intentionally unimplemented next-sprint workflows.
 
+
