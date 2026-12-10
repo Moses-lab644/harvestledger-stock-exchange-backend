@@ -40,7 +40,9 @@ At this stage of the service, `GET /api/v1/health` **does not** execute `SELECT 
 - **`400` / `500` Error Responses (`errorResponseSchema`):** Uses the same structured error envelope as `/api/v1/health`.
 ---
 ## 4. Request Correlation & Structured Diagnostics
-1. **Header Propagation:** Every HTTP response includes the `x-request-id` header matching `requestId` in the JSON payload.
+1. **Response Header (`200`, `400`, `500`, and `404`):** The `onSend` hook in `src/app.ts` attaches the `x-request-id` header to **every** HTTP response—including `400 VALIDATION_ERROR`, `500 INTERNAL_SERVER_ERROR`, and `404 not_found` responses.
+2. **JSON Body (`200` Responses Only):** `200 OK` responses on `/api/v1/health` and `/api/v1` also echo `requestId` in the JSON body; `400`, `500`, and `404` JSON error bodies carry only the `{ "error": ... }` object (`{ "error": "not_found", "message": "Route not found" }` for `404`), so clients correlate failures via the `x-request-id` response header.
+3. **Structured Server Logs:** `onResponse` and `setNotFoundHandler` hooks in `src/app.ts` emit structured JSON log entries containing `requestId`, `method`, `url`, and `statusCode`, allowing operators to correlate any client-visible `x-request-id` header directly to server diagnostics.
 2. **Structured Server Logs:** `onResponse` and `setNotFoundHandler` hooks in `src/app.ts` emit structured JSON log entries containing `requestId`, `method`, `url`, and `statusCode`, allowing operators to correlate any client-visible failure directly to server logs.
-2. **Structured Server Logs:** `onResponse` and `setNotFoundHandler` hooks in `src/app.ts` emit structured JSON log entries containing `requestId`, `method`, `url`, and `statusCode`, allowing operators to correlate any client-visible failure directly to server logs.
+
 
