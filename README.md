@@ -85,3 +85,11 @@ pm run db:status, schema_migrations tracking, and the append-only migration orde
 - [V1 API Schema Map & Migration Plan](docs/database/schema-map-and-migration-plan.md): Connects v1 API contract fields to PostgreSQL persistence tables/constraints and defines the intentionally unimplemented next-sprint workflows.
 
 
+### 3. Current Baseline Startup & `/health` Verification (`sprint/month-03-1-0e355525`)
+    $ npm run build && npm test
+    Test Files  15 passed (15)
+         Tests  57 passed | 7 skipped (64)
+    $ PORT=3000 HOST=127.0.0.1 DATABASE_URL=postgresql://harvest_dev:<local-only>@localhost:5432/harvestledger_dev npm run dev
+    $ curl -i http://127.0.0
+    HTTP/1.1 200 OK
+    {"status":"ok","service":"harvestledger-exchange-api"}
