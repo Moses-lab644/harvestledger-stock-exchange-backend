@@ -64,3 +64,13 @@ Executed against dedicated disposable test database `harvestledger_test` on Post
         ✓ applies 0001 + 0002 on harvestledger_test and enforces all FK and unique constraints
     $ DATABASE_URL="postgresql://harvest_dev:change-me-local-only@localhost:5432/harvestledger_test" npm run db:verify-seed
     {"target":"harvest_dev@localhost:5432/harvestledger_test","verified":true,"suppliersCount":3,"productsCount":2,"membershipsCount":3,"snapshotsCount":1,"receiptsCount":1,"linkedTomatoSuppliers":["sup_gvp_001","sup_sun_002"],"unlinkedCheckPassed":true,"missingSnapshotFkRejected":true}
+### Task 3 PostgreSQL 16 Integration Verification (`0003_inventory_effects_and_reconciliation.sql`)
+    $ DATABASE_URL="postgresql://harvest_dev:change-me-local-only@localhost:5432/harvestledger_test" TEST_DB_RESET=true npm test
+    ✓ tests/domain-migration-seed.test.ts (4 tests) 349ms
+    ✓ tests/inventory-effects-reconciliation.test.ts (4 tests) 546ms
+      ✓ computes MATCHED, DISCREPANCY_SHORTAGE, and DISCREPANCY_OVERAGE outcomes and signed effects deterministically
+      ✓ distinguishes receipt acceptance, inventory effect posting, and reconciliation completion states
+      ✓ enforces variance math, signed effects, (receipt_id, effect_type) uniqueness, audit timestamps, and indirect joins
+      ✓ backfills truthful source_message_id per receipt when upgrading pre-0003 ledger rows
+    Test Files  12 passed (12)
+         Tests  56 passed (56)

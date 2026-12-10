@@ -24,6 +24,8 @@ export interface InventoryEffectRecord {
   effectStatus: InventoryEffectStatus;
   sourceMessageId: string;
   postedAt: string;
+  createdAt: string;
+  updatedAt: string;
 }
 export interface ReconciliationResultRecord {
   reconciliationId: string;
@@ -37,6 +39,8 @@ export interface ReconciliationResultRecord {
   followUpStatus: ReconciliationFollowUpStatus;
   failureReason?: string | null;
   reconciledAt: string;
+  createdAt: string;
+  updatedAt: string;
 }
 export type ReceiptAuditSummaryState =
   | 'RECEIPT_ACCEPTED_EFFECT_MISSING'
@@ -50,13 +54,23 @@ export function buildInventoryEffectRecord(input: {
   warehouseId: string;
   sku: string;
   unit: string;
-  receivedQuantity: number;
+  quantityDelta: number;
+  effectType?: InventoryEffectType;
   sourceMessageId: string;
   effectStatus?: InventoryEffectStatus;
   postedAt: string;
+  createdAt?: string;
+  updatedAt?: string;
 }): InventoryEffectRecord {
-  if (!Number.isInteger(input.receivedQuantity) || input.receivedQuantity < 1) {
-    throw new Error('Inventory intake quantityDelta must be a positive integer (>= 1).');
+  const effectType = input.effectType ?? 'RECEIPT_INTAKE';
+  if (!Number.isInteger(input.quantityDelta) || input.quantityDelta === 0) {
+    throw new Error('Inventory effect quantityDelta must be a non-zero integer.');
+  }
+  if (effectType === 'RECEIPT_INTAKE' && input.quantityDelta < 1) {
+    throw new Error('RECEIPT_INTAKE quantityDelta must be positive (> 0).');
+  }
+  if (effectType === 'ADJUSTMENT_REVERSAL' && input.quantityDelta > -1) {
+    throw new Error('ADJUSTMENT_REVERSAL quantityDelta must be negative (< 0).');
   }
   return {
     ledgerEntryId: input.ledgerEntryId,
@@ -64,11 +78,13 @@ export function buildInventoryEffectRecord(input: {
     warehouseId: input.warehouseId,
     sku: input.sku,
     unit: input.unit,
-    quantityDelta: input.receivedQuantity,
-    effectType: 'RECEIPT_INTAKE',
+    quantityDelta: input.quantityDelta,
+    effectType,
     effectStatus: input.effectStatus ?? 'POSTED',
     sourceMessageId: input.sourceMessageId,
     postedAt: input.postedAt,
+    createdAt: input.createdAt ?? input.postedAt,
+    updatedAt: input.updatedAt ?? input.postedAt,
   };
 }
 export function evaluateReconciliation(input: {
@@ -78,6 +94,8 @@ export function evaluateReconciliation(input: {
   reportedQuantity: number;
   receivedQuantity: number;
   reconciledAt: string;
+  createdAt?: string;
+  updatedAt?: string;
 }): ReconciliationResultRecord {
   if (!Number.isInteger(input.reportedQuantity) || input.reportedQuantity < 0) {
     throw new Error('reportedQuantity must be a non-negative integer (>= 0).');
@@ -106,6 +124,8 @@ export function evaluateReconciliation(input: {
     followUpStatus,
     failureReason: null,
     reconciledAt: input.reconciledAt,
+    createdAt: input.createdAt ?? input.reconciledAt,
+    updatedAt: input.updatedAt ?? input.reconciledAt,
   };
 }
 export function inspectReceiptProcessingState(
