@@ -65,6 +65,17 @@ describe('Versioned Health & Discovery API Contract (/api/v1)', () => {
       expect(res.statusCode).toBe(500);
       expect(res.json()).toEqual({ error: { code: 'INTERNAL_SERVER_ERROR', message: 'Internal Server Error' } });
     } finally { await failingApp.close(); }
+
+    const customStatusApp = Fastify({ logger: false });
+    customStatusApp.register(v1StatusRoutes, {
+      prefix: '/api/v1',
+      checkReadiness: async () => { throw Object.assign(new Error('probe unavailable'), { statusCode: 503 }); },
+    });
+    try {
+      const res = await customStatusApp.inject({ method: 'GET', url: '/api/v1/health' });
+      expect(res.statusCode).toBe(500);
+      expect(res.json()).toEqual({ error: { code: 'INTERNAL_SERVER_ERROR', message: 'Internal Server Error' } });
+    } finally { await customStatusApp.close(); }
   });
   it('GET /api/v1 exposes versioned endpoint discovery metadata with correlation ID', async () => {
     const customId = 'corr-discovery-001';
@@ -79,3 +90,4 @@ describe('Versioned Health & Discovery API Contract (/api/v1)', () => {
     });
   });
 });
+

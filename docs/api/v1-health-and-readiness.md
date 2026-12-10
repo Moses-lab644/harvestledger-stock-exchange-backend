@@ -34,7 +34,7 @@ At this stage of the service, `GET /api/v1/health` **does not** execute `SELECT 
   }
   ```
 - **`400 Bad Request` Response (`errorResponseSchema`):** Returned when `x-request-id` fails header schema validation (for example, blank/whitespace-only or longer than 128 characters).
-- **`500 Internal Server Error` Response (`errorResponseSchema`):** Returned with `{ "error": { "code": "INTERNAL_SERVER_ERROR", "message": "Internal Server Error" } }` if an unexpected failure occurs while evaluating readiness.
+- **`500 Internal Server Error` Response (`errorResponseSchema`):** Returned with `{ "error": { "code": "INTERNAL_SERVER_ERROR", "message": "Internal Server Error" } }` for any non-`400` runtime failure (normalizing internal error status codes so all responses stay strictly within the declared `200`/`400`/`500` contract).
 ### 3.2 `GET /api/v1`
 - **`200 OK` Response (`v1DiscoveryResponseSchema`):** Returns `service`, `apiVersion: "v1"`, `requestId`, and canonical `/api/v1` endpoint paths (`health`, `stockSnapshots`, `warehouseReceipts`).
 - **`400` / `500` Error Responses (`errorResponseSchema`):** Uses the same structured error envelope as `/api/v1/health`.
@@ -43,3 +43,4 @@ At this stage of the service, `GET /api/v1/health` **does not** execute `SELECT 
 1. **Header Propagation:** Every HTTP response includes the `x-request-id` header matching `requestId` in the JSON payload.
 2. **Structured Server Logs:** `onResponse` and `setNotFoundHandler` hooks in `src/app.ts` emit structured JSON log entries containing `requestId`, `method`, `url`, and `statusCode`, allowing operators to correlate any client-visible failure directly to server logs.
 2. **Structured Server Logs:** `onResponse` and `setNotFoundHandler` hooks in `src/app.ts` emit structured JSON log entries containing `requestId`, `method`, `url`, and `statusCode`, allowing operators to correlate any client-visible failure directly to server logs.
+
