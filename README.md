@@ -9,12 +9,12 @@ Backend service baseline for the HarvestLedger Supplier Stock Exchange, built wi
 ## Local Configuration & Environment Variables
 Copy `.env.example` to `.env` as a starting template (never commit `.env` or real secrets):
     cp .env.example .env
-Note that `.env` and `.env.example` are **not automatically loaded** by `npm run dev`. Supply environment variables directly in your shell or pass `--env-file=.env` when running Node.js 20+:
-    PORT=3000 HOST=0.0.0.0 npm run dev
+On Node.js `>= 20.12`, `loadEnvFileIfPresent()` (`src/env-file.ts`) automatically loads `.env` if present, or you can export variables directly in your shell before running `npm run dev`:
+    PORT=3000 HOST=0.0.0.0 DATABASE_URL=postgresql://<local-user>:<local-password>@localhost:5432/harvestledger_dev npm run dev
 ### Variable Reference
 - `PORT` *(Active)*: TCP port the Fastify HTTP server binds to. Defaults to `3000` when unset.
 - `HOST` *(Active)*: Network interface address the server listens on. Defaults to `0.0.0.0` when unset.
-- `DATABASE_URL` *(Future use only)*: PostgreSQL connection string reserved for upcoming database integration tasks; not read by the current service baseline. The value in `.env.example` (`postgresql://harvest_dev:change-me-local-only@localhost:5432/harvestledger_dev`) uses placeholder credentials only—replace them locally when database work begins and never commit real credentials.
+- `DATABASE_URL` *(Active validation)*: Required PostgreSQL connection string validated at startup by `loadDatabaseConfig()` (`src/config/database.ts`) before listening (no database connection is opened on startup). `.env.example` leaves `DATABASE_URL=` blank so no connection string or credentials are committed; supply real credentials only in your local `.env` or shell environment.
 ## Development Startup
     npm run dev
 Starts the Fastify server in watch mode via `tsx watch src/server.ts` on `http://0.0.0` by default.
@@ -89,7 +89,10 @@ pm run db:status, schema_migrations tracking, and the append-only migration orde
     $ npm run build && npm test
     Test Files  15 passed (15)
          Tests  57 passed | 7 skipped (64)
-    $ PORT=3000 HOST=127.0.0.1 DATABASE_URL=postgresql://harvest_dev:<local-only>@localhost:5432/harvestledger_dev npm run dev
-    $ curl -i http://127.0.0
+    $ PORT=3000 HOST=127.0.0.1 DATABASE_URL=postgresql://<local-user>:<local-password>@localhost:5432/harvestledger_dev npm run dev
+    {"level":30,"environment":"development","port":3000,"databaseConfig":"valid","msg":"Startup configuration validated"}
+    {"level":30,"msg":"Server listening at http://127.0.0.1:3000"}
+    $ curl -i http://localhost:3000/health
     HTTP/1.1 200 OK
     {"status":"ok","service":"harvestledger-exchange-api"}
+
