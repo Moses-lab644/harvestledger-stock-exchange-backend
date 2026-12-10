@@ -14,7 +14,7 @@ Note that `.env` and `.env.example` are **not automatically loaded** by `npm run
 ### Variable Reference
 - `PORT` *(Active)*: TCP port the Fastify HTTP server binds to. Defaults to `3000` when unset.
 - `HOST` *(Active)*: Network interface address the server listens on. Defaults to `0.0.0.0` when unset.
-- `DATABASE_URL` *(Future use only)*: PostgreSQL connection string reserved for upcoming database integration tasks; not read by the current service baseline. The value in `.env.example` (`postgresql://user:password@localhost:5432/harvestledger_dev`) uses placeholder credentials only—replace them locally when database work begins and never commit real credentials.
+- `DATABASE_URL` *(Future use only)*: PostgreSQL connection string reserved for upcoming database integration tasks; not read by the current service baseline. The value in `.env.example` (`postgresql://harvest_dev:change-me-local-only@localhost:5432/harvestledger_dev`) uses placeholder credentials only—replace them locally when database work begins and never commit real credentials.
 ## Development Startup
     npm run dev
 Starts the Fastify server in watch mode via `tsx watch src/server.ts` on `http://0.0.0` by default.
@@ -83,3 +83,4 @@ pm run db:status, schema_migrations tracking, and the append-only migration orde
 - [Integrity Constraints & Operational Query Tuning](docs/database/integrity-and-query-tuning.md): Documents uniqueness/timestamp invariants, targeted operational indexes, fault diagnosis with query plans, and database vs. application duplicate policy.
 
 - [V1 API Schema Map & Migration Plan](docs/database/schema-map-and-migration-plan.md): Connects v1 API contract fields to PostgreSQL persistence tables/constraints and defines the intentionally unimplemented next-sprint workflows.
+
