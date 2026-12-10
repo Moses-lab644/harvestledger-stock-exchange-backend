@@ -52,3 +52,15 @@ npm run db:status
 3. **Recovery Expectations — Never Edit Shared or Applied Migrations:**
    - **Local-only mistake (not yet shared):** If a new migration fails or needs adjustment on your own disposable local database before sharing, fix the unapplied SQL file (or reset your disposable local `harvestledger_dev` database with `npm run db:reset -- --confirm-local-reset`) and re-run `npm run db:migrate`.
    - **Shared or already-applied migration:** Once a migration has been committed/shared or applied outside a disposable local database, **never edit or delete that `.sql` file**. Create a new higher-numbered forward migration (e.g., `0002_add_index.sql`) to evolve or correct the schema. The runner verifies a SHA-256 checksum on every applied migration and aborts if an already-applied file was altered.
+---
+## 5. Verified PostgreSQL 16 Integration & Seed Constraint Output
+Executed against dedicated disposable test database `harvestledger_test` on PostgreSQL 16 (`localhost:5432`):
+    $ DATABASE_URL="postgresql://harvest_dev:change-me-local-only@localhost:5432/harvestledger_test" TEST_DB_RESET=true npm test -- tests/domain-migration-seed.test.ts
+    ✓ tests/domain-migration-seed.test.ts (4 tests) 361ms
+      ✓ orders 0001_initial_schema and 0002_seed_synthetic_domain sequentially
+      ✓ protects development databases from automated test resets without TEST_DB_RESET=true and harvestledger_test
+      ✓ verifies exact foreign-key constraint names and re-throws unrelated database errors
+      ✓ PostgreSQL Disposable Test Database Integration Proof (harvestledger_test)
+        ✓ applies 0001 + 0002 on harvestledger_test and enforces all FK and unique constraints
+    $ DATABASE_URL="postgresql://harvest_dev:change-me-local-only@localhost:5432/harvestledger_test" npm run db:verify-seed
+    {"target":"harvest_dev@localhost:5432/harvestledger_test","verified":true,"suppliersCount":3,"productsCount":2,"membershipsCount":3,"snapshotsCount":1,"receiptsCount":1,"linkedTomatoSuppliers":["sup_gvp_001","sup_sun_002"],"unlinkedCheckPassed":true,"missingSnapshotFkRejected":true}

@@ -97,7 +97,8 @@ export async function loadMigrationFiles(
       throw new Error(`Duplicate migration sequence prefix '${prefix}' found in '${filename}'.`);
     }
     seenPrefixes.add(prefix);
-    const sql = await readFile(join(migrationsDir, filename), 'utf8');
+    const rawSql = await readFile(join(migrationsDir, filename), 'utf8');
+    const sql = rawSql.replace(/^\uFEFF/, '');
     if (!sql.trim()) {
       throw new Error(`Migration file '${filename}' is empty.`);
     }
@@ -196,3 +197,4 @@ export async function resetLocalDatabase(
   await executor.query('GRANT ALL ON SCHEMA public TO CURRENT_USER');
   return applyMigrations(executor, migrationsDir);
 }
+

@@ -1,10 +1,16 @@
 ﻿import { resolve } from 'node:path';
 import { Client } from 'pg';
 import {
+  DatabaseConfig,
   describeDatabaseConfig,
   loadDatabaseConfig,
 } from '../config/database.js';
-import { applyMigrations, SqlExecutor } from './migrator.js';
+import {
+  applyMigrations,
+  assertSafeDisposableTarget,
+  resetLocalDatabase,
+  SqlExecutor,
+} from './migrator.js';
 export interface SeedVerificationSummary {
   suppliersCount: number;
   productsCount: number;
@@ -36,11 +42,39 @@ export function isExpectedForeignKeyError(
   return codeMatches && constraintMatches;
 }
 /**
- * Verifies that 0001_initial_schema.sql and 0002_seed_synthetic_domain.sql
- * populated the expected linked and unlinked synthetic records and that
- * PostgreSQL foreign keys reject unlinked memberships and missing snapshots
- * for their exact expected constraint names (re-throwing any unrelated error).
+ * Protects development databases (including harvestledger_dev) from automated
+ * integration-test resets. Requires explicit TEST_DB_RESET=true opt-in AND
+ * restricts the target database strictly to 'harvestledger_test' on localhost.
  */
+export function assertSafeTestResetTarget(
+  config: DatabaseConfig,
+  env: NodeJS.ProcessEnv = process.env,
+  effectiveTarget?: { host?: string | null; database?: string | null }
+): void {
+  const testResetOptIn = env.TEST_DB_RESET === 'true';
+  if (!testResetOptIn) {
+    throw new Error(
+      'Refusing automated test reset without explicit TEST_DB_RESET=true opt-in.'
+    );
+  }
+  assertSafeDisposableTarget(config, true, effectiveTarget);
+  const effectiveDb = (effectiveTarget?.database ?? config.database).trim();
+  if (config.database !== 'harvestledger_test' || effectiveDb !== 'harvestledger_test') {
+    throw new Error(
+      `Refusing automated test reset on '${effectiveDb || config.database}'. Automated integration tests may reset ONLY the dedicated 'harvestledger_test' database (never 'harvestledger_dev').`
+    );
+  }
+}
+export async function resetDedicatedTestDatabase(
+  executor: SqlExecutor,
+  config: DatabaseConfig,
+  migrationsDir: string,
+  env: NodeJS.ProcessEnv = process.env,
+  effectiveTarget?: { host?: string | null; database?: string | null }
+): Promise<{ newlyApplied: string[]; alreadyApplied: string[] }> {
+  assertSafeTestResetTarget(config, env, effectiveTarget);
+  return resetLocalDatabase(executor, config, migrationsDir, true, effectiveTarget);
+}
 export async function verifyDomainSeedAndConstraints(
   executor: SqlExecutor
 ): Promise<SeedVerificationSummary> {
@@ -62,7 +96,6 @@ export async function verifyDomainSeedAndConstraints(
   const linkedTomatoSuppliers = membershipsRes.rows
     .filter((r) => r.sku === 'sku_tomato_roma_crate')
     .map((r) => String(r.supplier_id));
-  // Probe 1: unlinked supplier-product pairing must fail specifically on fk_receipts_membership
   let unlinkedCheckPassed = false;
   await executor.query('BEGIN');
   try {
@@ -89,7 +122,6 @@ export async function verifyDomainSeedAndConstraints(
       'Expected foreign key fk_receipts_membership to reject unlinked (sup_riv_003, sku_tomato_roma_crate).'
     );
   }
-  // Probe 2: missing snapshot_id must fail specifically on warehouse_receipts_snapshot_id_fkey
   let missingSnapshotFkRejected = false;
   await executor.query('BEGIN');
   try {

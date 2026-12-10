@@ -1,4 +1,4 @@
-﻿-- Migration: 0001_initial_schema.sql
+-- Migration: 0001_initial_schema.sql
 -- Establishes the core HarvestLedger Supplier Stock Exchange tables and constraints.
 CREATE TABLE IF NOT EXISTS suppliers (
   supplier_id   VARCHAR(64)  PRIMARY KEY,

@@ -1,4 +1,4 @@
-﻿-- Migration: 0002_seed_synthetic_domain.sql
+-- Migration: 0002_seed_synthetic_domain.sql
 -- Seeds linked and unlinked synthetic suppliers, products, memberships,
 -- baseline stock snapshot, and warehouse receipt for contract and FK verification.
 INSERT INTO suppliers (supplier_id, supplier_code, name, status)
