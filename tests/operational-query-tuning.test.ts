@@ -5,6 +5,7 @@ import { Client } from 'pg';
 import { loadDatabaseConfig } from '../src/config/database.js';
 import { loadMigrationFiles } from '../src/db/migrator.js';
 import { assertSafeTestResetTarget, resetDedicatedTestDatabase } from '../src/db/seed-verification.js';
+
 function collectPlanNodes(node: Record<string, unknown>, out: Array<Record<string, unknown>> = []): Array<Record<string, unknown>> {
   out.push(node);
   if (Array.isArray(node.Plans)) {
@@ -14,8 +15,10 @@ function collectPlanNodes(node: Record<string, unknown>, out: Array<Record<strin
   }
   return out;
 }
+
 describe('Operational Query Tuning, Integrity Constraints & Fault Diagnosis (0004)', () => {
   const migrationsDir = resolve(process.cwd(), 'db/migrations');
+
   it('includes 0004_integrity_and_operational_indexes in ascending migration sequence', async () => {
     const files = await loadMigrationFiles(migrationsDir);
     expect(files.map((f) => f.version)).toEqual([
@@ -25,9 +28,11 @@ describe('Operational Query Tuning, Integrity Constraints & Fault Diagnosis (000
       '0004_integrity_and_operational_indexes',
     ]);
   });
+
   const canRunDedicatedTestDb = Boolean(process.env.DATABASE_URL?.trim()) && process.env.TEST_DB_RESET === 'true';
+
   describe.skipIf(!canRunDedicatedTestDb)('PostgreSQL 16 Fault Reproduction & Query Plan Verification', () => {
-    it('reproduces pre-0004 duplicate source_message_id acceptance and proves post-0004 rejection + timestamp checks', async () => {
+    it('reproduces pre-0004 cross-warehouse duplicate source_message_id acceptance and proves post-0004 rejection + nonblank checks', async () => {
       const config = loadDatabaseConfig(process.env);
       const client = new Client({ connectionString: config.connectionString });
       const effectiveTarget = { host: client.host, database: client.database };
@@ -40,22 +45,23 @@ describe('Operational Query Tuning, Integrity Constraints & Fault Diagnosis (000
         }
         await client.query('BEGIN');
         try {
-          await client.query("INSERT INTO warehouse_receipts (receipt_id, snapshot_id, supplier_id, sku, source_message_id, external_receipt_ref, warehouse_id, unit, received_quantity, received_at) VALUES ('rcpt_fault_dup_msg', 'snap_20261209_0042', 'sup_gvp_001', 'sku_tomato_roma_crate', 'msg_ndc_20261209_088', 'ext_rcpt_retry_999', 'wh_ndc_015', 'crates', 210, '2026-12-09T11:16:00Z')");
+          await client.query("INSERT INTO warehouse_receipts (receipt_id, snapshot_id, supplier_id, sku, source_message_id, external_receipt_ref, warehouse_id, unit, received_quantity, received_at) VALUES ('rcpt_fault_dup_msg', 'snap_20261209_0042', 'sup_gvp_001', 'sku_tomato_roma_crate', 'msg_ndc_20261209_088', 'ext_rcpt_retry_999', 'wh_sdc_019', 'crates', 210, '2026-12-09T11:16:00Z')");
           const dupCount = await client.query("SELECT COUNT(*)::int AS cnt FROM warehouse_receipts WHERE source_message_id = 'msg_ndc_20261209_088'");
           expect(dupCount.rows[0].cnt).toBe(2);
         } finally { await client.query('ROLLBACK'); }
         await client.query((await readFile(resolve(migrationsDir, '0004_integrity_and_operational_indexes.sql'), 'utf8')).replace(/^\uFEFF/, ''));
         await client.query('BEGIN');
         try {
-          await client.query('SAVEPOINT expect_fail');
-          await expect(client.query("INSERT INTO warehouse_receipts (receipt_id, snapshot_id, supplier_id, sku, source_message_id, external_receipt_ref, warehouse_id, unit, received_quantity, received_at) VALUES ('rcpt_blocked_dup_msg', 'snap_20261209_0042', 'sup_gvp_001', 'sku_tomato_roma_crate', 'msg_ndc_20261209_088', 'ext_rcpt_retry_999', 'wh_ndc_015', 'crates', 210, '2026-12-09T11:16:00Z')")).rejects.toMatchObject({ code: '23505', constraint: 'uq_receipts_source_message_id' });
-          await client.query('ROLLBACK TO SAVEPOINT expect_fail');
-          await client.query('SAVEPOINT expect_fail');
+          await expect(client.query("INSERT INTO warehouse_receipts (receipt_id, snapshot_id, supplier_id, sku, source_message_id, external_receipt_ref, warehouse_id, unit, received_quantity, received_at) VALUES ('rcpt_blocked_dup_msg', 'snap_20261209_0042', 'sup_gvp_001', 'sku_tomato_roma_crate', 'msg_ndc_20261209_088', 'ext_rcpt_retry_999', 'wh_sdc_019', 'crates', 210, '2026-12-09T11:16:00Z')")).rejects.toMatchObject({ code: '23505', constraint: 'uq_receipts_source_message_id' });
+          await expect(client.query("INSERT INTO suppliers (supplier_id, name, status) VALUES ('   ', 'Blank Supplier', 'ACTIVE')")).rejects.toMatchObject({ code: '23514', constraint: 'chk_suppliers_nonblank_ids' });
+          await expect(client.query("INSERT INTO products (sku, name, default_unit, status) VALUES ('', 'Blank SKU', 'crates', 'ACTIVE')")).rejects.toMatchObject({ code: '23514', constraint: 'chk_products_nonblank_ids' });
+          await expect(client.query("INSERT INTO warehouse_receipts (receipt_id, snapshot_id, supplier_id, sku, source_message_id, external_receipt_ref, warehouse_id, unit, received_quantity, received_at) VALUES ('rcpt_blank_msg', 'snap_20261209_0042', 'sup_gvp_001', 'sku_tomato_roma_crate', '   ', 'ext_blank_01', 'wh_ndc_014', 'crates', 10, '2026-12-09T12:00:00Z')")).rejects.toMatchObject({ code: '23514', constraint: 'chk_receipts_nonblank_ids' });
           await expect(client.query("INSERT INTO warehouse_receipts (receipt_id, snapshot_id, supplier_id, sku, source_message_id, external_receipt_ref, warehouse_id, unit, received_quantity, received_at, created_at) VALUES ('rcpt_bad_ts', 'snap_20261209_0042', 'sup_gvp_001', 'sku_tomato_roma_crate', 'msg_unique_ts_01', 'ext_unique_ts_01', 'wh_ndc_014', 'crates', 50, '2026-12-09T12:00:00Z', '2026-12-09T11:00:00Z')")).rejects.toMatchObject({ code: '23514', constraint: 'chk_receipts_created_after_received' });
-          await client.query('ROLLBACK TO SAVEPOINT expect_fail');
+          await client.query("INSERT INTO warehouse_receipts (receipt_id, snapshot_id, supplier_id, sku, source_message_id, external_receipt_ref, warehouse_id, unit, received_quantity, received_at, created_at) VALUES ('rcpt_valid_04', 'snap_20261209_0042', 'sup_gvp_001', 'sku_tomato_roma_crate', 'msg_valid_04', 'ext_valid_04', 'wh_ndc_014', 'crates', 25, '2026-12-09T12:00:00Z', '2026-12-09T12:00:05Z')");
         } finally { await client.query('ROLLBACK'); }
       } finally { await client.end(); }
     });
+
     it('uses targeted operational indexes under representative synthetic volume (2,500 rows)', async () => {
       const config = loadDatabaseConfig(process.env);
       const client = new Client({ connectionString: config.connectionString });
