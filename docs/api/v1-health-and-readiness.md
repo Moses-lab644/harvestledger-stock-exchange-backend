@@ -15,7 +15,7 @@ At this stage of the service, `GET /api/v1/health` **does not** execute `SELECT 
 ---
 ## 3. Endpoints, Schemas & Status Codes
 ### 3.1 `GET /api/v1/health`
-- **Request Headers (`v1CorrelationHeadersSchema`):** Optional `x-request-id` (`1..128` non-whitespace characters, pattern `^\S(.*\S)?$`). When omitted, Fastify generates a UUID v4 correlation identifier.
+- **Request Headers (`v1CorrelationHeadersSchema`):** Optional `x-request-id` (`1..128` non-whitespace characters, pattern `^\S+$`—no leading, trailing, or internal spaces such as `trace 42`). When omitted, Fastify generates a UUID v4 correlation identifier.
 - **`200 OK` Response (`v1HealthResponseSchema`):**
   ```json
   {
@@ -44,5 +44,6 @@ At this stage of the service, `GET /api/v1/health` **does not** execute `SELECT 
 2. **JSON Body (`200` Responses Only):** `200 OK` responses on `/api/v1/health` and `/api/v1` also echo `requestId` in the JSON body; `400`, `500`, and `404` JSON error bodies carry only the `{ "error": ... }` object (`{ "error": "not_found", "message": "Route not found" }` for `404`), so clients correlate failures via the `x-request-id` response header.
 3. **Structured Server Logs:** `onResponse` and `setNotFoundHandler` hooks in `src/app.ts` emit structured JSON log entries containing `requestId`, `method`, `url`, and `statusCode`, allowing operators to correlate any client-visible `x-request-id` header directly to server diagnostics.
 2. **Structured Server Logs:** `onResponse` and `setNotFoundHandler` hooks in `src/app.ts` emit structured JSON log entries containing `requestId`, `method`, `url`, and `statusCode`, allowing operators to correlate any client-visible failure directly to server logs.
+
 
 

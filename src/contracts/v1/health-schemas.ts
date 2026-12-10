@@ -6,7 +6,7 @@ export const v1CorrelationHeadersSchema = {
       type: 'string',
       minLength: 1,
       maxLength: 128,
-      pattern: '^\\S(.*\\S)?$',
+      pattern: '^\\S+$',
     },
   },
 } as const;
@@ -85,4 +85,5 @@ export const getV1DiscoveryRouteSchema = {
     500: errorResponseSchema,
   },
 } as const;
+
 

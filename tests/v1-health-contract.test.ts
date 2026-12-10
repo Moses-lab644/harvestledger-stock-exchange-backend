@@ -49,10 +49,12 @@ describe('Versioned Health & Discovery API Contract (/api/v1)', () => {
       statusCode: 200,
     });
   });
-  it('rejects malformed x-request-id headers with 400 VALIDATION_ERROR', async () => {
-    const res = await app.inject({ method: 'GET', url: '/api/v1/health', headers: { 'x-request-id': '   ' } });
-    expect(res.statusCode).toBe(400);
-    expect(res.json().error.code).toBe('VALIDATION_ERROR');
+  it('rejects malformed or whitespace-containing x-request-id headers with 400 VALIDATION_ERROR', async () => {
+    for (const badId of ['   ', 'trace 42', ' leading']) {
+      const res = await app.inject({ method: 'GET', url: '/api/v1/health', headers: { 'x-request-id': badId } });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error.code).toBe('VALIDATION_ERROR');
+    }
   });
   it('returns schema-validated 500 INTERNAL_SERVER_ERROR when an unexpected failure occurs on /api/v1/health', async () => {
     const failingApp = Fastify({ logger: false });
@@ -90,4 +92,5 @@ describe('Versioned Health & Discovery API Contract (/api/v1)', () => {
     });
   });
 });
+
 
