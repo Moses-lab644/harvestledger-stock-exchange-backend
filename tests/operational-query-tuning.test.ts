@@ -1,4 +1,4 @@
-﻿import { describe, it, expect } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { resolve } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { Client } from 'pg';
@@ -40,15 +40,19 @@ describe('Operational Query Tuning, Integrity Constraints & Fault Diagnosis (000
         }
         await client.query('BEGIN');
         try {
-          await client.query("INSERT INTO warehouse_receipts (receipt_id, snapshot_id, supplier_id, sku, source_message_id, external_receipt_ref, warehouse_id, unit, received_quantity, received_at) VALUES ('rcpt_fault_dup_msg', 'snap_20261209_0042', 'sup_gvp_001', 'sku_tomato_roma_crate', 'msg_ndc_20261209_088', 'ext_rcpt_retry_999', 'wh_ndc_014', 'crates', 210, '2026-12-09T11:16:00Z')");
+          await client.query("INSERT INTO warehouse_receipts (receipt_id, snapshot_id, supplier_id, sku, source_message_id, external_receipt_ref, warehouse_id, unit, received_quantity, received_at) VALUES ('rcpt_fault_dup_msg', 'snap_20261209_0042', 'sup_gvp_001', 'sku_tomato_roma_crate', 'msg_ndc_20261209_088', 'ext_rcpt_retry_999', 'wh_ndc_015', 'crates', 210, '2026-12-09T11:16:00Z')");
           const dupCount = await client.query("SELECT COUNT(*)::int AS cnt FROM warehouse_receipts WHERE source_message_id = 'msg_ndc_20261209_088'");
           expect(dupCount.rows[0].cnt).toBe(2);
         } finally { await client.query('ROLLBACK'); }
         await client.query((await readFile(resolve(migrationsDir, '0004_integrity_and_operational_indexes.sql'), 'utf8')).replace(/^\uFEFF/, ''));
         await client.query('BEGIN');
         try {
-          await expect(client.query("INSERT INTO warehouse_receipts (receipt_id, snapshot_id, supplier_id, sku, source_message_id, external_receipt_ref, warehouse_id, unit, received_quantity, received_at) VALUES ('rcpt_blocked_dup_msg', 'snap_20261209_0042', 'sup_gvp_001', 'sku_tomato_roma_crate', 'msg_ndc_20261209_088', 'ext_rcpt_retry_999', 'wh_ndc_014', 'crates', 210, '2026-12-09T11:16:00Z')")).rejects.toMatchObject({ code: '23505', constraint: 'uq_receipts_source_message_id' });
+          await client.query('SAVEPOINT expect_fail');
+          await expect(client.query("INSERT INTO warehouse_receipts (receipt_id, snapshot_id, supplier_id, sku, source_message_id, external_receipt_ref, warehouse_id, unit, received_quantity, received_at) VALUES ('rcpt_blocked_dup_msg', 'snap_20261209_0042', 'sup_gvp_001', 'sku_tomato_roma_crate', 'msg_ndc_20261209_088', 'ext_rcpt_retry_999', 'wh_ndc_015', 'crates', 210, '2026-12-09T11:16:00Z')")).rejects.toMatchObject({ code: '23505', constraint: 'uq_receipts_source_message_id' });
+          await client.query('ROLLBACK TO SAVEPOINT expect_fail');
+          await client.query('SAVEPOINT expect_fail');
           await expect(client.query("INSERT INTO warehouse_receipts (receipt_id, snapshot_id, supplier_id, sku, source_message_id, external_receipt_ref, warehouse_id, unit, received_quantity, received_at, created_at) VALUES ('rcpt_bad_ts', 'snap_20261209_0042', 'sup_gvp_001', 'sku_tomato_roma_crate', 'msg_unique_ts_01', 'ext_unique_ts_01', 'wh_ndc_014', 'crates', 50, '2026-12-09T12:00:00Z', '2026-12-09T11:00:00Z')")).rejects.toMatchObject({ code: '23514', constraint: 'chk_receipts_created_after_received' });
+          await client.query('ROLLBACK TO SAVEPOINT expect_fail');
         } finally { await client.query('ROLLBACK'); }
       } finally { await client.end(); }
     });
