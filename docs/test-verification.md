@@ -9,7 +9,8 @@ A zero exit code means success and a non-zero code means failure, so callers
 (CI, scripts) can detect broken tests.
 ## Sprint Month 3-1 Persistence Readiness & Recovery Run (`2026-12-10`)
 - `npm run build` (`tsc`): exit code `0`.
-- `npm test` (`vitest run`): exit code `0` — `18 passed | 1 skipped (19)` test files (`70 passed | 7 skipped (77)` tests), including `tests/persistence-readiness-recovery.test.ts`, `tests/v1-health-contract.test.ts`, `tests/centralized-error-handling.test.ts`, `tests/composition-structure.test.ts`, and `tests/database-config.test.ts`.### Passing Suites Executed (`18 passed` files, `70 passed` tests)
+- `npm test` (`vitest run`): exit code `0` — **`18 passed | 1 skipped (19)`** test files, **`71 passed | 7 skipped (78)`** tests.
+### Passing Suites Executed (`18 passed` files, `71 passed` tests)
 All application, HTTP API contract, configuration validation, centralized error-handling, and persistence-readiness/recovery tests executed and passed with exit code `0`:
 - `tests/persistence-readiness-recovery.test.ts` (1 passed)
 - `tests/v1-health-contract.test.ts` (5 passed)
@@ -30,7 +31,7 @@ All application, HTTP API contract, configuration validation, centralized error-
 - `tests/inventory-effects-reconciliation.test.ts` (2 unit tests passed)
 - `tests/operational-query-tuning.test.ts` (1 unit test passed)
 ### Explicitly Identified Skipped Tests (`1 skipped` file, `7 skipped` tests)
-All 7 skipped tests are live PostgreSQL 16 schema/migration integration tests gated by `describe.skipIf(!canRunDedicatedTestDb)` (which requires `DATABASE_URL` and `TEST_DB_RESET=true` against a disposable `harvestledger_test` database) and are outside the application, HTTP API, configuration, error-handling, and readiness-boundary requirements:
+All 7 skipped tests are live PostgreSQL 16 schema/migration integration tests gated by `describe.skipIf(!canRunDedicatedTestDb)` (requiring `DATABASE_URL` and `TEST_DB_RESET=true` against a disposable `harvestledger_test` database) and are outside the application, HTTP API, configuration, error-handling, and readiness-boundary requirements:
 1. `tests/end-to-end-schema-plan.test.ts` (skipped file — 2 tests):
    - `executes the production db:migrate command from an empty schema, verifies idempotent re-run, and verifies every link in the trace`
    - `rejects broken references, invalid quantities/math, duplicate identities, and invalid processing states`
@@ -42,3 +43,11 @@ All 7 skipped tests are live PostgreSQL 16 schema/migration integration tests ga
    - `backfills truthful source_message_id per receipt when upgrading pre-0003 ledger rows`
 4. `tests/domain-migration-seed.test.ts` (1 skipped test):
    - `applies 0001 + 0002 on harvestledger_test and enforces all FK and unique constraints`
+### Independent Local Startup & `/api/v1/health` Verification (`2026-12-10`)
+Started the service via `npm run dev` with valid local configuration (database connection string omitted from this log):
+- **Startup log:**
+  - `{"level":30,"environment":"development","port":3099,"databaseConfig":"valid","msg":"Startup configuration validated"}`
+  - `{"level":30,"msg":"Server listening at http://127.0.0.1:3099"}`
+- **Health request (`GET http://127.0.0`):**
+  - HTTP status: `200`
+  - Response readiness fields: `"status":"ok"`, `"apiVersion":"v1"`, `"liveness":{"status":"alive"}`, `"readiness":{"status":"http_ready_only","httpReady":true,"databaseChecked":false,...}`
