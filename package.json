@@ -13,7 +13,8 @@
                     "coverage":  "vitest run --coverage",
                     "db:migrate":  "tsx src/db/migrate.ts up",
                     "db:status":  "tsx src/db/migrate.ts status",
-                    "db:reset":  "tsx src/db/migrate.ts reset"
+                    "db:reset":  "tsx src/db/migrate.ts reset",
+                    "db:verify-seed":  "tsx -e \"import(\u0027./src/db/seed-verification.js\u0027).then(m =\u003e m.runSeedVerificationCli())\""
                 },
     "engines":  {
                     "node":  "\u003e=20.12"
