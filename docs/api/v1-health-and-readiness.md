@@ -81,3 +81,8 @@ At this stage of the service, `GET /api/v1/health` **does not** execute `SELECT 
   HTTP/1.1 200 OK
   {"status":"ok","service":"harvestledger-exchange-api","apiVersion":"v1","requestId":"59e2a5c2-a5e6-4d19-8a81-35b0f2c82689","liveness":{"status":"alive"},"readiness":{"status":"http_ready_only","httpReady":true,"databaseChecked":false,"reason":"PostgreSQL readiness probe is not implemented yet; process is ready for HTTP contract requests only."},"timestamp":"2026-12-10T14:57:51.629Z"}
   ```
+---
+## 6. Live PostgreSQL Connectivity & TLS Verification (`Sprint Month 3-2`)
+- **Automated Verification (`tests/postgres-connectivity.test.ts` — 5/5 passing; full suite `19 passed | 1 skipped (20)`, `76 passed | 7 skipped (83)`):**
+  - Verifies typed `loadPostgresConnectionConfig()` (`host`, `port`, `database`, `user`, `password`, `sslMode`), mandatory password validation (`ConfigError` without echoing secrets), default `verify-full` TLS (`rejectUnauthorized: true`) on non-local hosts, rejection of untrusted self-signed certificates (`503 not_ready`), pool closure on `app.close()`, and `503` correlated diagnostic logging when PostgreSQL is unreachable.
+- **Live Local PostgreSQL Evidence:** Recorded in `docs/local-setup.md` (`GET /api/v1/health` -> `HTTP 200 OK` with `readiness.status: "ready"`, `databaseChecked: true` when connected, and `HTTP 503 Service Unavailable` with `x-request-id` matching `diagnosticDetail: "connect ECONNREFUSED 127.0.0.1:1"` when unreachable).

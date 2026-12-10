@@ -32,9 +32,9 @@ describe('Persistence Readiness Boundary, Failure Diagnosis & Recovery', () => {
         status: 'ok',
         liveness: { status: 'alive' },
         readiness: {
-          status: 'http_ready_only',
+          status: 'ready',
           httpReady: true,
-          databaseChecked: false,
+          databaseChecked: true,
         },
       });
       // 2. Simulate persistence failure via dependency injection
@@ -92,9 +92,9 @@ describe('Persistence Readiness Boundary, Failure Diagnosis & Recovery', () => {
         requestId: 'corr-ready-recovered-200',
         liveness: { status: 'alive' },
         readiness: {
-          status: 'http_ready_only',
+          status: 'ready',
           httpReady: true,
-          databaseChecked: false,
+          databaseChecked: true,
         },
       });
     } finally {

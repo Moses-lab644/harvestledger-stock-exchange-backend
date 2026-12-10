@@ -36,6 +36,10 @@ const VALID_SSL_MODES = new Set<PostgresSslMode>([
 ]);
 const fail = (message: string, setting: string = SETTING): ConfigError =>
   new ConfigError(message, setting);
+function isLoopbackHost(host: string): boolean {
+  const normalized = host.trim().toLowerCase();
+  return normalized === 'localhost' || normalized === '127.0.0.1' || normalized === '::1';
+}
 function resolveSslOption(
   sslMode: PostgresSslMode,
 ): false | { rejectUnauthorized: boolean } {
@@ -49,7 +53,7 @@ function resolveSslOption(
 }
 function parseSslMode(rawSslMode: string | undefined, host: string): PostgresSslMode {
   if (!rawSslMode || rawSslMode.trim() === '') {
-    return host === 'localhost' || host === '127.0.0.1' ? 'disable' : 'prefer';
+    return isLoopbackHost(host) ? 'disable' : 'verify-full';
   }
   const normalized = rawSslMode.trim().toLowerCase() as PostgresSslMode;
   if (!VALID_SSL_MODES.has(normalized)) {
@@ -60,11 +64,6 @@ function parseSslMode(rawSslMode: string | undefined, host: string): PostgresSsl
   }
   return normalized;
 }
-/**
- * Reads database settings from the given environment. It never connects, and
- * it is not called on import: startup code decides when to load the config.
- * Error messages never include the raw DATABASE_URL, which holds a password.
- */
 export function loadDatabaseConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): DatabaseConfig {
@@ -108,11 +107,6 @@ export function loadDatabaseConfig(
     user,
   };
 }
-/**
- * Parses full typed PostgreSQL connection settings (host, port, database, user,
- * password, sslMode) from DATABASE_URL or discrete PG* variables without opening
- * a network socket or leaking credentials in validation errors.
- */
 export function loadPostgresConnectionConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): PostgresConnectionConfig {
@@ -125,6 +119,12 @@ export function loadPostgresConnectionConfig(
       password = decodeURIComponent(parsedUrl.password);
     } catch {
       throw fail('DATABASE_URL contains malformed percent-encoding in credentials.');
+    }
+    if (!password || password.trim() === '') {
+      throw fail(
+        'DATABASE_URL must include a non-empty password for PostgreSQL authentication.',
+        'DATABASE_URL',
+      );
     }
     const rawSsl = parsedUrl.searchParams.get('sslmode') ?? env.PGSSLMODE;
     const sslMode = parseSslMode(rawSsl, base.host);
@@ -147,6 +147,13 @@ export function loadPostgresConnectionConfig(
       'Missing required PostgreSQL configuration. Supply DATABASE_URL or PGHOST, PGDATABASE, and PGUSER.',
     );
   }
+  const password = env.PGPASSWORD ?? '';
+  if (!password || password.trim() === '') {
+    throw fail(
+      'Missing required setting PGPASSWORD. Supply a non-empty password for PostgreSQL authentication.',
+      'PGPASSWORD',
+    );
+  }
   const rawPort = env.PGPORT?.trim();
   const port = rawPort ? Number(rawPort) : 5432;
   if (!rawPort || /^\d+$/.test(rawPort)) {
@@ -156,7 +163,6 @@ export function loadPostgresConnectionConfig(
   } else {
     throw fail('PGPORT must be an integer between 1 and 65535.', 'PGPORT');
   }
-  const password = env.PGPASSWORD ?? '';
   const sslMode = parseSslMode(env.PGSSLMODE, host);
   const connectionString = `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:${port}/${encodeURIComponent(database)}?sslmode=${sslMode}`;
   return {
@@ -170,7 +176,8 @@ export function loadPostgresConnectionConfig(
     connectionString,
   };
 }
-/** Safe to log: never includes the password. */
-export function describeDatabaseConfig(config: Pick<DatabaseConfig, 'user' | 'host' | 'port' | 'database'>): string {
+export function describeDatabaseConfig(
+  config: Pick<DatabaseConfig, 'user' | 'host' | 'port' | 'database'>,
+): string {
   return `${config.user}@${config.host}:${config.port}/${config.database}`;
 }
