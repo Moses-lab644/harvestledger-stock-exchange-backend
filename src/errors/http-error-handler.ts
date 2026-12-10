@@ -12,7 +12,6 @@ interface MappedHttpError {
   publicMessage: string;
   errorType: string;
   diagnosticDetail: string;
-  stack?: string;
 }
 function isTrustedFrameworkValidationError(err: unknown): {
   isValidation: boolean;
@@ -24,10 +23,15 @@ function isTrustedFrameworkValidationError(err: unknown): {
     code?: string;
     statusCode?: number;
     validation?: unknown;
+    validationContext?: unknown;
     message?: string;
     name?: string;
   };
-  if (Array.isArray(fastifyErr?.validation)) {
+  if (
+    fastifyErr?.code === 'FST_ERR_VALIDATION' &&
+    Array.isArray(fastifyErr.validation) &&
+    typeof fastifyErr.validationContext === 'string'
+  ) {
     const msg =
       typeof fastifyErr.message === 'string' && fastifyErr.message.trim().length > 0
         ? fastifyErr.message
@@ -39,19 +43,12 @@ function isTrustedFrameworkValidationError(err: unknown): {
       errorType: fastifyErr.name ?? 'FastifyValidationError',
     };
   }
-  if (
-    fastifyErr?.code === 'FST_ERR_CTP_INVALID_JSON_BODY' ||
-    (err instanceof SyntaxError && fastifyErr?.statusCode === 400)
-  ) {
-    const rawDetail =
-      typeof fastifyErr?.message === 'string' && fastifyErr.message.trim().length > 0
-        ? fastifyErr.message
-        : 'Malformed JSON request body';
+  if (fastifyErr?.code === 'FST_ERR_CTP_INVALID_JSON_BODY') {
     return {
       isValidation: true,
       publicMessage: 'Malformed JSON request body',
-      diagnosticDetail: sanitizeDiagnosticText(rawDetail),
-      errorType: fastifyErr?.name ?? 'SyntaxError',
+      diagnosticDetail: 'Malformed JSON request body',
+      errorType: fastifyErr.name ?? 'FastifyJsonSyntaxError',
     };
   }
   return {
@@ -68,10 +65,7 @@ function mapUnknownError(err: unknown): MappedHttpError {
       code: err.code,
       publicMessage: err.publicMessage,
       errorType: err.name,
-      diagnosticDetail: sanitizeDiagnosticText(err.diagnosticDetail ?? err.message),
-      ...(err.statusCode >= 500 && err.stack
-        ? { stack: sanitizeDiagnosticText(err.stack) }
-        : {}),
+      diagnosticDetail: sanitizeDiagnosticText(err.diagnosticDetail ?? err.publicMessage),
     };
   }
   if (err instanceof ConfigError) {
@@ -97,27 +91,18 @@ function mapUnknownError(err: unknown): MappedHttpError {
       diagnosticDetail: frameworkValidation.diagnosticDetail,
     };
   }
-  const rawDiagnostic =
-    err instanceof Error
-      ? err.message
-      : typeof err === 'string'
-        ? err
-        : 'Unexpected non-error throwable';
   return {
     statusCode: 500,
     code: 'INTERNAL_SERVER_ERROR',
     publicMessage: 'Internal Server Error',
     errorType: err instanceof Error ? err.name : 'UnknownError',
-    diagnosticDetail: sanitizeDiagnosticText(rawDiagnostic),
-    ...(err instanceof Error && err.stack
-      ? { stack: sanitizeDiagnosticText(err.stack) }
-      : {}),
+    diagnosticDetail: 'Unhandled runtime exception',
   };
 }
 /**
  * Installs centralized global error and not-found handling at the Fastify
  * application boundary so every failure returns a stable, non-leaky contract
- * with x-request-id correlation and structured operator diagnostics.
+ * with x-request-id correlation and safe structured operator diagnostics.
  */
 export function registerCentralErrorHandling(app: FastifyInstance): void {
   app.setNotFoundHandler((request, reply) => {
@@ -145,7 +130,6 @@ export function registerCentralErrorHandling(app: FastifyInstance): void {
       errorCode: mapped.code,
       errorType: mapped.errorType,
       diagnosticDetail: mapped.diagnosticDetail,
-      ...(mapped.stack ? { stack: mapped.stack } : {}),
     };
     if (mapped.statusCode >= 500) {
       request.log.error(logPayload, 'Request failed with server or dependency error');

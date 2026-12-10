@@ -93,13 +93,16 @@ describe('Centralized Safe HTTP Error & Not-Found Handling', () => {
       await app.close();
     }
   });
-  it('catches unexpected thrown faults, hides stack traces and secrets from clients, and logs correlated diagnostics', async () => {
+  it('treats unexpected faults (including untrusted statusCode 400 or validation-like properties) as 500 without leaking markers to clients or logs', async () => {
     const { app, logs } = createCapturingApp();
     app.get('/test/unexpected-crash', async () => {
       throw new Error('pg pool exploded on postgresql://admin:ultra_secret_pw@10.0.1.99:5432/prod_db at socket.connect');
     });
-    app.get('/test/untrusted-400', async () => {
-      throw Object.assign(new Error('INTERNAL_MARKER_TOKEN=secret_xyz_999'), { statusCode: 400 });
+    app.get('/test/untrusted-validation-like', async () => {
+      throw Object.assign(new Error('INTERNAL_MARKER_TOKEN=secret_xyz_999'), {
+        statusCode: 400,
+        validation: [{ message: 'spoofed validation detail' }],
+      });
     });
     try {
       const res = await app.inject({
@@ -112,30 +115,37 @@ describe('Centralized Safe HTTP Error & Not-Found Handling', () => {
       expect(res.json()).toEqual({ error: { code: 'INTERNAL_SERVER_ERROR', message: 'Internal Server Error' } });
       expect(res.body).not.toContain('ultra_secret_pw');
       expect(res.body).not.toContain('10.0.1.99');
-      expect(res.body).not.toContain('pg pool exploded');
       const errLog = logs.find((l) => l.requestId === 'corr-crash-500' && l.errorCode === 'INTERNAL_SERVER_ERROR');
-      expect(errLog).toBeDefined();
-      expect(errLog?.diagnosticDetail).toContain('<redacted>:<redacted>@10.0.1.99:5432/prod_db');
-      expect(typeof errLog?.stack).toBe('string');
+      expect(errLog).toMatchObject({
+        requestId: 'corr-crash-500',
+        statusCode: 500,
+        errorCode: 'INTERNAL_SERVER_ERROR',
+        errorType: 'Error',
+        diagnosticDetail: 'Unhandled runtime exception',
+      });
       expect(JSON.stringify(errLog)).not.toContain('ultra_secret_pw');
-
-      const untrusted400Res = await app.inject({
+      const spoofedRes = await app.inject({
         method: 'GET',
-        url: '/test/untrusted-400',
+        url: '/test/untrusted-validation-like',
         headers: { 'x-request-id': 'corr-untrusted-400' },
       });
-      expect(untrusted400Res.statusCode).toBe(500);
-      expect(untrusted400Res.headers['x-request-id']).toBe('corr-untrusted-400');
-      expect(untrusted400Res.json()).toEqual({ error: { code: 'INTERNAL_SERVER_ERROR', message: 'Internal Server Error' } });
-      expect(untrusted400Res.body).not.toContain('INTERNAL_MARKER_TOKEN');
-      expect(untrusted400Res.body).not.toContain('secret_xyz_999');
-      expect(logs.find((l) => l.requestId === 'corr-untrusted-400' && l.errorCode === 'INTERNAL_SERVER_ERROR')).toMatchObject({
+      expect(spoofedRes.statusCode).toBe(500);
+      expect(spoofedRes.headers['x-request-id']).toBe('corr-untrusted-400');
+      expect(spoofedRes.json()).toEqual({ error: { code: 'INTERNAL_SERVER_ERROR', message: 'Internal Server Error' } });
+      expect(spoofedRes.body).not.toContain('INTERNAL_MARKER_TOKEN');
+      expect(spoofedRes.body).not.toContain('secret_xyz_999');
+      expect(spoofedRes.body).not.toContain('spoofed validation detail');
+      const spoofedLog = logs.find((l) => l.requestId === 'corr-untrusted-400' && l.errorCode === 'INTERNAL_SERVER_ERROR');
+      expect(spoofedLog).toMatchObject({
         requestId: 'corr-untrusted-400',
         statusCode: 500,
+        errorCode: 'INTERNAL_SERVER_ERROR',
+        diagnosticDetail: 'Unhandled runtime exception',
       });
+      expect(JSON.stringify(spoofedLog)).not.toContain('INTERNAL_MARKER_TOKEN');
+      expect(JSON.stringify(spoofedLog)).not.toContain('secret_xyz_999');
     } finally {
       await app.close();
     }
   });
 });
-
