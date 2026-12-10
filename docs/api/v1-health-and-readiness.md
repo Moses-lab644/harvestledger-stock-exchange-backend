@@ -66,7 +66,7 @@ At this stage of the service, `GET /api/v1/health` **does not** execute `SELECT 
 - **Vitest Suite (`npm test`):**
   ```text
   Test Files  18 passed | 1 skipped (19)
-       Tests  70 passed | 7 skipped (77)
+       Tests  71 passed | 7 skipped (78)
   ✓ tests/persistence-readiness-recovery.test.ts (1 test)
   ✓ tests/v1-health-contract.test.ts (5 tests)
   ✓ tests/centralized-error-handling.test.ts (4 tests)
