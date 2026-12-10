@@ -76,7 +76,7 @@ describe('End-to-End Schema Plan & PostgreSQL Migration Verification', () => {
       try {
         await resetDedicatedTestDatabase(client, config, migrationsDir, process.env, effectiveTarget);
         await expectDbError(client, "INSERT INTO stock_snapshots (snapshot_id, supplier_id, sku, source_message_id, source_version, warehouse_id, unit, reported_quantity, submitted_at, created_at) VALUES ('snap_bad_sup', 'sup_missing', 'sku_tomato_roma_crate', 'msg_bad_1', '1.0', 'wh_ndc_014', 'crates', 10, '2026-12-10T08:00:00Z', '2026-12-10T08:00:01Z')", { code: '23503' });
-        await expectDbError(client, "INSERT INTO stock_snapshots (snapshot_id, supplier_id, sku, source_message_id, source_version, warehouse_id, unit, reported_quantity, submitted_at, created_at) VALUES ('snap_unlinked', 'sup_riv_003', 'sku_tomato_roma_crate', 'msg_bad_2', '1.0', 'wh_ndc_014', 'crates', 10, '2026-12-10T08:00:00Z', '2026-12-10T08:00:01Z')", { code: '23503', constraint: 'fk_snapshots_supplier_product' });
+        await expectDbError(client, "INSERT INTO stock_snapshots (snapshot_id, supplier_id, sku, source_message_id, source_version, warehouse_id, unit, reported_quantity, submitted_at, created_at) VALUES ('snap_unlinked', 'sup_riv_003', 'sku_tomato_roma_crate', 'msg_bad_2', '1.0', 'wh_ndc_014', 'crates', 10, '2026-12-10T08:00:00Z', '2026-12-10T08:00:01Z')", { code: '23503', constraint: 'fk_snapshots_membership' });
         await expectDbError(client, "INSERT INTO stock_snapshots (snapshot_id, supplier_id, sku, source_message_id, source_version, warehouse_id, unit, reported_quantity, submitted_at, created_at) VALUES ('snap_neg_qty', 'sup_gvp_001', 'sku_tomato_roma_crate', 'msg_bad_3', '1.0', 'wh_ndc_014', 'crates', -5, '2026-12-10T08:00:00Z', '2026-12-10T08:00:01Z')", { code: '23514' });
         await expectDbError(client, "INSERT INTO warehouse_receipts (receipt_id, snapshot_id, supplier_id, sku, source_message_id, external_receipt_ref, warehouse_id, unit, received_quantity, received_at) VALUES ('rcpt_zero_qty', 'snap_20261209_0042', 'sup_gvp_001', 'sku_tomato_roma_crate', 'msg_bad_4', 'ext_bad_4', 'wh_ndc_014', 'crates', 0, '2026-12-10T09:00:00Z')", { code: '23514' });
         await expectDbError(client, "INSERT INTO reconciliation_results (reconciliation_id, receipt_id, snapshot_id, reported_quantity, received_quantity, variance_quantity, status, processing_state, follow_up_status) VALUES ('rec_bad_math', 'rcpt_20261209_0120', 'snap_20261209_0044', 80, 95, 10, 'DISCREPANCY_OVERAGE', 'COMPLETED', 'OPEN')", { code: '23514', constraint: 'chk_reconciliation_variance_math' });
@@ -89,4 +89,5 @@ describe('End-to-End Schema Plan & PostgreSQL Migration Verification', () => {
     });
   });
 });
+
 
