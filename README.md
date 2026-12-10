@@ -98,3 +98,5 @@ pm run db:status, schema_migrations tracking, and the append-only migration orde
 
 
 - [Fastify Application Composition Structure](docs/architecture/fastify-composition-structure.md): Documents the composition root, startup entry point, module dependency flow, and service/repository ownership for future snapshot and receipt workflows.
+
+- [Versioned Health & Discovery API Contract](docs/api/v1-health-and-readiness.md): Defines /api/v1/health and /api/v1 schemas, x-request-id correlation, structured request logging, and liveness vs. honest HTTP-only readiness semantics.
