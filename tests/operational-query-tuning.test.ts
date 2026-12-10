@@ -68,6 +68,17 @@ describe('Operational Query Tuning, Integrity Constraints & Fault Diagnosis (000
       const effectiveTarget = { host: client.host, database: client.database };
       assertSafeTestResetTarget(config, process.env, effectiveTarget);
       await client.connect();
+          await client.query("INSERT INTO warehouse_receipts (receipt_id, snapshot_id, supplier_id, sku, source_message_id, external_receipt_ref, warehouse_id, unit, received_quantity, received_at, created_at) VALUES ('rcpt_valid_04', 'snap_20261209_0042', 'sup_gvp_001', 'sku_tomato_roma_crate', 'msg_valid_04', 'ext_valid_04', 'wh_ndc_014', 'crates', 25, '2026-12-09T12:00:00Z', '2026-12-09T12:00:05Z')");
+        } finally { await client.query('ROLLBACK'); }
+      } finally { await client.end(); }
+    });
+
+    it('uses targeted operational indexes under representative synthetic volume (2,500 rows)', async () => {
+      const config = loadDatabaseConfig(process.env);
+      const client = new Client({ connectionString: config.connectionString });
+      const effectiveTarget = { host: client.host, database: client.database };
+      assertSafeTestResetTarget(config, process.env, effectiveTarget);
+      await client.connect();
       try {
         await resetDedicatedTestDatabase(client, config, migrationsDir, process.env, effectiveTarget);
         await client.query("INSERT INTO stock_snapshots (snapshot_id, supplier_id, sku, source_message_id, source_version, warehouse_id, unit, reported_quantity, submitted_at, created_at, status) SELECT 'snap_bulk_' || g, CASE WHEN g % 25 = 0 THEN 'sup_gvp_001' ELSE 'sup_sun_002' END, 'sku_tomato_roma_crate', 'msg_snap_bulk_' || g, '1.0', 'wh_ndc_014', 'crates', 200, TIMESTAMPTZ '2026-11-01T00:00:00Z' + (g || ' minutes')::interval, TIMESTAMPTZ '2026-11-01T00:00:05Z' + (g || ' minutes')::interval, 'RECONCILED' FROM generate_series(1, 2500) AS g");

@@ -4,7 +4,7 @@
 | :--- | :--- | :--- |
 | **`warehouse_receipts`** | `uq_receipts_source_message_id` (`UNIQUE (source_message_id)`) | Enforces global uniqueness of `source_message_id` across all warehouses, preventing duplicate dock message ingestion even when retried under a different `warehouse_id` and `external_receipt_ref`. |
 | **`inventory_ledger_entries`** | `uq_inventory_ledger_source_message_effect` (`UNIQUE (source_message_id, effect_type)`) | Guarantees each inbound or reversal message produces at most one ledger delta per effect type. |
-| **All Operational & Master Tables** | `chk_*_nonblank_ids` (`length(btrim(col)) > 0`) | Rejects empty (`''`) or whitespace-only (`'   '`) required identifiers (`supplier_id`, `sku`, `snapshot_id`, `receipt_id`, `source_message_id`, `external_receipt_ref`, `warehouse_id`, `unit`). |
+| **All Operational & Master Tables** | `chk_*_nonblank_ids` (`length(btrim(col)) > 0`) | Rejects empty (`''`) or whitespace-only (`'   '`) required identifiers (`supplier_id`, `supplier_code`, `sku`, `snapshot_id`, `receipt_id`, `source_message_id`, `external_receipt_ref`, `warehouse_id`, `unit`). |
 | **`stock_snapshots`** | `chk_snapshots_reported_quantity_non_negative`, `chk_snapshots_created_after_submitted` | Enforces `reported_quantity >= 0` and chronological `created_at >= submitted_at`. |
 | **`warehouse_receipts`** | `chk_receipts_received_quantity_positive`, `chk_receipts_created_after_received` | Enforces `received_quantity >= 1` and chronological `created_at >= received_at`. |
 | **`reconciliation_results`** | `chk_reconciliation_quantities_valid`, `chk_reconciliation_updated_after_created` | Enforces `reported_quantity >= 0`, `received_quantity >= 1`, and `updated_at >= created_at`. |
@@ -41,3 +41,4 @@
 ## 4. Trade-Off: Database Constraints vs. Future Application Duplicate Policy
 - **Database Protection Now (Stable Identity Boundaries):** Global transport message identity (`UNIQUE (source_message_id)` on receipts, `UNIQUE (supplier_id, source_message_id)` on snapshots, `UNIQUE (source_message_id, effect_type)` on ledger entries), external dock reference (`UNIQUE (supplier_id, external_receipt_ref)`), nonblank business identifiers (`length(btrim(...)) > 0`), and one-to-one receipt reconciliation (`UNIQUE (receipt_id)`).
 - **Future Application Duplicate Policy (Cross-Message Business Interpretation):** Whether a *new* `source_message_id` supersedes an earlier open snapshot (`SUPERSEDED`), whether multiple distinct receipts split one shipment, or whether a variance requires a compensating `ADJUSTMENT_REVERSAL` or tolerance waiver.
+

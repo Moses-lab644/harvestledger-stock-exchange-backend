@@ -9,7 +9,7 @@ ALTER TABLE inventory_ledger_entries
 -- 2. Nonblank required business-identifier checks + quantity & timestamp invariants
 ALTER TABLE suppliers
   ADD CONSTRAINT chk_suppliers_nonblank_ids CHECK (
-    length(btrim(supplier_id)) > 0 AND length(btrim(name)) > 0
+    length(btrim(supplier_id)) > 0 AND length(btrim(supplier_code)) > 0 AND length(btrim(name)) > 0
   ),
   ADD CONSTRAINT chk_suppliers_updated_after_created CHECK (updated_at >= created_at);
 ALTER TABLE products
