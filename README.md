@@ -96,3 +96,5 @@ pm run db:status, schema_migrations tracking, and the append-only migration orde
     HTTP/1.1 200 OK
     {"status":"ok","service":"harvestledger-exchange-api"}
 
+
+- [Fastify Application Composition Structure](docs/architecture/fastify-composition-structure.md): Documents the composition root, startup entry point, module dependency flow, and service/repository ownership for future snapshot and receipt workflows.
