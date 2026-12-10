@@ -37,7 +37,7 @@ describe('Repository Hygiene, Environment Template & Tooling Baseline', () => {
     });
   });
   it('configures runnable TypeScript, Fastify, PostgreSQL, and Vitest scripts in package.json', async () => {
-    const pkg = JSON.parse(await readFile(resolve(rootDir, 'package.json'), 'utf8')) as {
+    const pkg = JSON.parse((await readFile(resolve(rootDir, 'package.json'), 'utf8')).replace(/^\uFEFF/, '')) as {
       scripts: Record<string, string>;
       dependencies: Record<string, string>;
       devDependencies: Record<string, string>;
@@ -54,3 +54,4 @@ describe('Repository Hygiene, Environment Template & Tooling Baseline', () => {
     expect(pkg.devDependencies.vitest).toBeTruthy();
   });
 });
+
