@@ -1,9 +1,10 @@
-﻿# Centralized Safe HTTP Error Handling
+# Centralized Safe HTTP Error Handling
 ## 1. Error Classification Model (`src/errors/app-error.ts`)
 HarvestLedger separates expected domain/operational failures from unexpected software defects at the Fastify application boundary (`src/errors/http-error-handler.ts`):
 | Category | Application Error Class | HTTP Status | Machine Code | Client Response Behaviour |
 | :--- | :--- | :--- | :--- | :--- |
-| **Client Input / Schema Failure** | `ValidationAppError`, Fastify `FST_ERR_VALIDATION`, or `FST_ERR_CTP_INVALID_JSON_BODY` | `400` | `VALIDATION_ERROR` | Safe validation description (`{ error: { code, message } }`) + `x-request-id` header. Arbitrary thrown errors carrying `statusCode: 400` or synthetic `validation` arrays without `FST_ERR_VALIDATION` are treated as untrusted faults and mapped to `500 INTERNAL_SERVER_ERROR`. |
+| **Client Input / Schema / Body Failure** | ValidationAppError, Fastify FST_ERR_VALIDATION, FST_ERR_CTP_INVALID_JSON_BODY, or FST_ERR_CTP_EMPTY_JSON_BODY | 400 | VALIDATION_ERROR | Safe validation description ({ error: { code, message } }, 'Malformed JSON request body', or 'Empty JSON request body') + x-request-id header. Arbitrary thrown errors carrying statusCode: 400 or synthetic alidation arrays without FST_ERR_VALIDATION are treated as untrusted faults and mapped to 500 INTERNAL_SERVER_ERROR. |
+| **Oversized Request Body** | Fastify FST_ERR_CTP_BODY_TOO_LARGE | 413 | PAYLOAD_TOO_LARGE | Fixed 'Request body exceeds maximum allowed size' without echoing payload content + x-request-id header. |
 | **Unknown Route / Method** | Global `setNotFoundHandler` | `404` | `not_found` | Fixed `{ error: "not_found", message: "Route not found" }` without echoing path input + `x-request-id` header. |
 | **Duplicate / State Conflict** | `ConflictAppError` | `409` | `CONFLICT` | Safe conflict message + `x-request-id` header. |
 | **Unsupported Content-Type** | `UnsupportedMediaTypeAppError` | `415` | `UNSUPPORTED_MEDIA_TYPE` | `"Unsupported Media Type: expected application/json"` + `x-request-id` header. |

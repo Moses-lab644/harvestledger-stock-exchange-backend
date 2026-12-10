@@ -1,5 +1,4 @@
 import { FastifyInstance } from 'fastify';
-import { safeRouteLabel } from './safe-logging.js';
 import { ConfigError } from '../config/database.js';
 import {
   AppError,
@@ -7,6 +6,7 @@ import {
   ConfigurationAppError,
   sanitizeDiagnosticText,
 } from './app-error.js';
+import { safeRouteLabel } from './safe-logging.js';
 interface MappedHttpError {
   statusCode: number;
   code: AppErrorCode;
@@ -14,15 +14,9 @@ interface MappedHttpError {
   errorType: string;
   diagnosticDetail: string;
 }
-function isTrustedFrameworkValidationError(err: unknown): {
-  isValidation: boolean;
-  publicMessage: string;
-  diagnosticDetail: string;
-  errorType: string;
-} {
+function mapTrustedFrameworkClientError(err: unknown): MappedHttpError | null {
   const fastifyErr = err as {
     code?: string;
-    statusCode?: number;
     validation?: unknown;
     validationContext?: unknown;
     message?: string;
@@ -38,26 +32,41 @@ function isTrustedFrameworkValidationError(err: unknown): {
         ? fastifyErr.message
         : 'Request validation failed';
     return {
-      isValidation: true,
+      statusCode: 400,
+      code: 'VALIDATION_ERROR',
       publicMessage: msg,
-      diagnosticDetail: sanitizeDiagnosticText(msg),
       errorType: fastifyErr.name ?? 'FastifyValidationError',
+      diagnosticDetail: sanitizeDiagnosticText(msg),
     };
   }
   if (fastifyErr?.code === 'FST_ERR_CTP_INVALID_JSON_BODY') {
     return {
-      isValidation: true,
+      statusCode: 400,
+      code: 'VALIDATION_ERROR',
       publicMessage: 'Malformed JSON request body',
-      diagnosticDetail: 'Malformed JSON request body',
       errorType: fastifyErr.name ?? 'FastifyJsonSyntaxError',
+      diagnosticDetail: 'Malformed JSON request body',
     };
   }
-  return {
-    isValidation: false,
-    publicMessage: '',
-    diagnosticDetail: '',
-    errorType: '',
-  };
+  if (fastifyErr?.code === 'FST_ERR_CTP_EMPTY_JSON_BODY') {
+    return {
+      statusCode: 400,
+      code: 'VALIDATION_ERROR',
+      publicMessage: 'Empty JSON request body',
+      errorType: fastifyErr.name ?? 'FastifyEmptyJsonBodyError',
+      diagnosticDetail: 'Empty JSON request body',
+    };
+  }
+  if (fastifyErr?.code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
+    return {
+      statusCode: 413,
+      code: 'PAYLOAD_TOO_LARGE',
+      publicMessage: 'Request body exceeds maximum allowed size',
+      errorType: fastifyErr.name ?? 'FastifyBodyTooLargeError',
+      diagnosticDetail: 'Request body exceeds maximum allowed size',
+    };
+  }
+  return null;
 }
 function mapUnknownError(err: unknown): MappedHttpError {
   if (err instanceof AppError) {
@@ -82,15 +91,9 @@ function mapUnknownError(err: unknown): MappedHttpError {
       diagnosticDetail: wrapped.diagnosticDetail ?? wrapped.publicMessage,
     };
   }
-  const frameworkValidation = isTrustedFrameworkValidationError(err);
-  if (frameworkValidation.isValidation) {
-    return {
-      statusCode: 400,
-      code: 'VALIDATION_ERROR',
-      publicMessage: frameworkValidation.publicMessage,
-      errorType: frameworkValidation.errorType,
-      diagnosticDetail: frameworkValidation.diagnosticDetail,
-    };
+  const frameworkClientError = mapTrustedFrameworkClientError(err);
+  if (frameworkClientError) {
+    return frameworkClientError;
   }
   return {
     statusCode: 500,

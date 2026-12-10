@@ -1,5 +1,6 @@
-﻿export type AppErrorCode =
+export type AppErrorCode =
   | 'VALIDATION_ERROR'
+  | 'PAYLOAD_TOO_LARGE'
   | 'UNSUPPORTED_MEDIA_TYPE'
   | 'CONFLICT'
   | 'UNPROCESSABLE_ENTITY'

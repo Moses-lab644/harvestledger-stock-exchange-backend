@@ -150,4 +150,64 @@ describe('Centralized Safe HTTP Error & Not-Found Handling', () => {
       await app.close();
     }
   });
+  it('maps empty JSON body (400) and body-limit rejection (413) to safe client contracts with matching x-request-id logs', async () => {
+    const logs: Array<Record<string, unknown>> = [];
+    const stream = new Writable({
+      write(chunk, _encoding, callback) {
+        for (const line of chunk.toString('utf8').split(/\r?\n/)) {
+          if (line.trim()) {
+            logs.push(JSON.parse(line) as Record<string, unknown>);
+          }
+        }
+        callback();
+      },
+    });
+    const app = buildApp({ logger: { stream }, bodyLimit: 64 });
+    try {
+      const emptyRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/stock-snapshots',
+        headers: {
+          'content-type': 'application/json',
+          'idempotency-key': 'idem-empty-json',
+          'x-request-id': 'corr-empty-json-400',
+        },
+        payload: '',
+      });
+      expect(emptyRes.statusCode).toBe(400);
+      expect(emptyRes.headers['x-request-id']).toBe('corr-empty-json-400');
+      expect(emptyRes.json()).toEqual({
+        error: { code: 'VALIDATION_ERROR', message: 'Empty JSON request body' },
+      });
+      expect(logs.find((l) => l.requestId === 'corr-empty-json-400' && l.errorCode === 'VALIDATION_ERROR')).toMatchObject({
+        requestId: 'corr-empty-json-400',
+        statusCode: 400,
+        errorCode: 'VALIDATION_ERROR',
+      });
+      const oversizedPayload = JSON.stringify({ secretPayload: 'x'.repeat(200) });
+      const largeRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/stock-snapshots',
+        headers: {
+          'content-type': 'application/json',
+          'idempotency-key': 'idem-too-large',
+          'x-request-id': 'corr-body-limit-413',
+        },
+        payload: oversizedPayload,
+      });
+      expect(largeRes.statusCode).toBe(413);
+      expect(largeRes.headers['x-request-id']).toBe('corr-body-limit-413');
+      expect(largeRes.json()).toEqual({
+        error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body exceeds maximum allowed size' },
+      });
+      expect(largeRes.body).not.toContain('secretPayload');
+      expect(logs.find((l) => l.requestId === 'corr-body-limit-413' && l.errorCode === 'PAYLOAD_TOO_LARGE')).toMatchObject({
+        requestId: 'corr-body-limit-413',
+        statusCode: 413,
+        errorCode: 'PAYLOAD_TOO_LARGE',
+      });
+    } finally {
+      await app.close();
+    }
+  });
 });
