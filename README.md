@@ -75,3 +75,5 @@ pm run db:status, schema_migrations tracking, and the append-only migration orde
 - [Inventory Effects & Reconciliation Representation](docs/architecture/inventory-effects-and-reconciliation.md): Documents separate inventory ledger effects, reconciliation outcomes, and explicit processing-state evidence.
 
 - [Inventory Effects & Reconciliation Representation](docs/architecture/inventory-effects-and-reconciliation.md): Documents separate inventory ledger effects, reconciliation outcomes, and explicit processing-state evidence.
+
+- [Inventory Effects & Reconciliation Representation](docs/architecture/inventory-effects-and-reconciliation.md): Documents separate inventory ledger effects, reconciliation outcomes, and explicit processing-state evidence.

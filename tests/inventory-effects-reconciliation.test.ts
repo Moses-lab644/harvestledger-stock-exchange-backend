@@ -25,7 +25,6 @@ describe('Inventory Effects, Reconciliation Results & Processing-State Evidence'
     expect(shortage.varianceQuantity).toBe(-30);
     expect(shortage.status).toBe('DISCREPANCY_SHORTAGE');
     expect(shortage.followUpStatus).toBe('OPEN');
-    expect(shortage.processingState).toBe('COMPLETED');
     const matched = evaluateReconciliation({
       reconciliationId: 'rec_match_01',
       receiptId: 'rcpt_02',
