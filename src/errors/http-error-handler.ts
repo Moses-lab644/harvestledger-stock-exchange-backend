@@ -14,6 +14,53 @@ interface MappedHttpError {
   diagnosticDetail: string;
   stack?: string;
 }
+function isTrustedFrameworkValidationError(err: unknown): {
+  isValidation: boolean;
+  publicMessage: string;
+  diagnosticDetail: string;
+  errorType: string;
+} {
+  const fastifyErr = err as {
+    code?: string;
+    statusCode?: number;
+    validation?: unknown;
+    message?: string;
+    name?: string;
+  };
+  if (Array.isArray(fastifyErr?.validation)) {
+    const msg =
+      typeof fastifyErr.message === 'string' && fastifyErr.message.trim().length > 0
+        ? fastifyErr.message
+        : 'Request validation failed';
+    return {
+      isValidation: true,
+      publicMessage: msg,
+      diagnosticDetail: sanitizeDiagnosticText(msg),
+      errorType: fastifyErr.name ?? 'FastifyValidationError',
+    };
+  }
+  if (
+    fastifyErr?.code === 'FST_ERR_CTP_INVALID_JSON_BODY' ||
+    (err instanceof SyntaxError && fastifyErr?.statusCode === 400)
+  ) {
+    const rawDetail =
+      typeof fastifyErr?.message === 'string' && fastifyErr.message.trim().length > 0
+        ? fastifyErr.message
+        : 'Malformed JSON request body';
+    return {
+      isValidation: true,
+      publicMessage: 'Malformed JSON request body',
+      diagnosticDetail: sanitizeDiagnosticText(rawDetail),
+      errorType: fastifyErr?.name ?? 'SyntaxError',
+    };
+  }
+  return {
+    isValidation: false,
+    publicMessage: '',
+    diagnosticDetail: '',
+    errorType: '',
+  };
+}
 function mapUnknownError(err: unknown): MappedHttpError {
   if (err instanceof AppError) {
     return {
@@ -40,24 +87,14 @@ function mapUnknownError(err: unknown): MappedHttpError {
       diagnosticDetail: wrapped.diagnosticDetail ?? wrapped.publicMessage,
     };
   }
-  const fastifyErr = err as {
-    statusCode?: number;
-    validation?: unknown;
-    message?: string;
-    name?: string;
-    stack?: string;
-  };
-  if (fastifyErr?.statusCode === 400 || Boolean(fastifyErr?.validation)) {
-    const rawMsg =
-      typeof fastifyErr?.message === 'string' && fastifyErr.message.trim().length > 0
-        ? fastifyErr.message
-        : 'Invalid request input';
+  const frameworkValidation = isTrustedFrameworkValidationError(err);
+  if (frameworkValidation.isValidation) {
     return {
       statusCode: 400,
       code: 'VALIDATION_ERROR',
-      publicMessage: rawMsg,
-      errorType: fastifyErr?.name ?? 'ValidationError',
-      diagnosticDetail: sanitizeDiagnosticText(rawMsg),
+      publicMessage: frameworkValidation.publicMessage,
+      errorType: frameworkValidation.errorType,
+      diagnosticDetail: frameworkValidation.diagnosticDetail,
     };
   }
   const rawDiagnostic =
