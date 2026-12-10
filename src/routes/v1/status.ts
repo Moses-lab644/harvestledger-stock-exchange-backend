@@ -3,7 +3,27 @@ import {
   getV1DiscoveryRouteSchema,
   getV1HealthRouteSchema,
 } from '../../contracts/v1/health-schemas.js';
-export const v1StatusRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
+export interface V1ReadinessSnapshot {
+  status: 'http_ready_only';
+  httpReady: true;
+  databaseChecked: false;
+  reason: string;
+}
+export interface V1StatusRouteOptions {
+  checkReadiness?: () => Promise<V1ReadinessSnapshot>;
+}
+const defaultReadinessCheck = async (): Promise<V1ReadinessSnapshot> => ({
+  status: 'http_ready_only',
+  httpReady: true,
+  databaseChecked: false,
+  reason:
+    'PostgreSQL readiness probe is not implemented yet; process is ready for HTTP contract requests only.',
+});
+export const v1StatusRoutes: FastifyPluginAsync<V1StatusRouteOptions> = async (
+  app: FastifyInstance,
+  opts,
+) => {
+  const checkReadiness = opts.checkReadiness ?? defaultReadinessCheck;
   app.setErrorHandler((err, _request, reply) => {
     const fastifyErr = err as { statusCode?: number; message?: string };
     const statusCode = fastifyErr.statusCode ?? 500;
@@ -11,7 +31,10 @@ export const v1StatusRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
     return reply.code(statusCode).send({
       error: {
         code,
-        message: fastifyErr.message ?? 'Internal Server Error',
+        message:
+          statusCode === 400
+            ? (fastifyErr.message ?? 'Validation Error')
+            : 'Internal Server Error',
       },
     });
   });
@@ -28,6 +51,7 @@ export const v1StatusRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
     });
   });
   app.get('/health', { schema: getV1HealthRouteSchema }, async (request, reply) => {
+    const readiness = await checkReadiness();
     return reply.code(200).send({
       status: 'ok',
       service: 'harvestledger-exchange-api',
@@ -36,13 +60,7 @@ export const v1StatusRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
       liveness: {
         status: 'alive',
       },
-      readiness: {
-        status: 'http_ready_only',
-        httpReady: true,
-        databaseChecked: false,
-        reason:
-          'PostgreSQL readiness probe is not implemented yet; process is ready for HTTP contract requests only.',
-      },
+      readiness,
       timestamp: new Date().toISOString(),
     });
   });

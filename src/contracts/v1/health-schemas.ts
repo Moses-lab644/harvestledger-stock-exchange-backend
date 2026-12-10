@@ -74,6 +74,7 @@ export const getV1HealthRouteSchema = {
   response: {
     200: v1HealthResponseSchema,
     400: errorResponseSchema,
+    500: errorResponseSchema,
   },
 } as const;
 export const getV1DiscoveryRouteSchema = {
@@ -81,5 +82,7 @@ export const getV1DiscoveryRouteSchema = {
   response: {
     200: v1DiscoveryResponseSchema,
     400: errorResponseSchema,
+    500: errorResponseSchema,
   },
 } as const;
+
