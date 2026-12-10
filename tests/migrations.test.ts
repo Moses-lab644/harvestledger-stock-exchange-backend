@@ -98,9 +98,7 @@ describe('PostgreSQL Migration Workflow, Status & Restricted Local Reset', () =>
     const files = await loadMigrationFiles(resolve(process.cwd(), 'db/migrations'));
     expect(files.map((f) => f.version)).toContain('0001_initial_schema');
     const envExample = await readFile(resolve(process.cwd(), '.env.example'), 'utf8');
-    expect(envExample).toContain(
-      'DATABASE_URL=postgresql://harvest_dev:change-me-local-only@localhost:5432/harvestledger_dev'
-    );
+    expect(envExample).toMatch(/^DATABASE_URL=\s*$/m);
   });
   it('applies migrations in ascending order from paths with spaces, skips already-applied migrations, and reports status', async () => {
     await writeFile(join(tempDir, '0002_second.sql'), 'CREATE TABLE second_table (id INT PRIMARY KEY);');
@@ -184,3 +182,4 @@ describe('PostgreSQL Migration Workflow, Status & Restricted Local Reset', () =>
     await expect(runMigrationCli('status', {})).rejects.toThrow(ConfigError);
   });
 });
+
