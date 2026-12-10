@@ -155,24 +155,3 @@ describe('Fastify Composition Structure & Layer Separation', () => {
     expect(res.json().receiptId).toBe('rcpt_injected_001');
   });
 });
-      headers: {
-        'content-type': 'application/json',
-        'idempotency-key': 'idem-rcpt-001',
-      },
-      payload: {
-        sourceMessageId: 'msg_rcpt_001',
-        supplierId: 'sup_gvp_001',
-        externalReceiptRef: 'ext_001',
-        warehouseId: 'wh_ndc_014',
-        snapshotId: 'snap_001',
-        sku: 'sku_tomato_roma_crate',
-        unit: 'crates',
-        receivedQuantity: 210,
-        receivedAt: '2026-12-09T11:15:00Z',
-      },
-    });
-    expect(res.statusCode).toBe(201);
-    expect(saveReceiptWithReconciliation).toHaveBeenCalledTimes(1);
-    expect(res.json().receiptId).toBe('rcpt_injected_001');
-  });
-});
