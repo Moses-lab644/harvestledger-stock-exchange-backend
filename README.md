@@ -67,3 +67,19 @@ Expected response (`HTTP 200 OK`):
 - [Supplier-Product Membership Specification](docs/architecture/supplier-product-membership.md): Defines composite uniqueness, foreign keys, SQL migration sketch, and validation rules distinguishing missing IDs from unauthorized supplier-product pairings.
 
 - [Stock-Exchange Relational Model & Schema Decision](docs/architecture/stock-exchange-relational-model.md): Defines the conceptual ER model, authoritative inventory ledger effects, relational keys/constraints, SQL DDL examples, and end-to-end shipment trace.
+
+- [PostgreSQL Migration Workflow](docs/database/migrations.md): Documents 
+pm run db:migrate, 
+pm run db:status, schema_migrations tracking, and the append-only migration ordering rule.
+
+- [Inventory Effects & Reconciliation Representation](docs/architecture/inventory-effects-and-reconciliation.md): Documents separate inventory ledger effects, reconciliation outcomes, and explicit processing-state evidence.
+
+- [Inventory Effects & Reconciliation Representation](docs/architecture/inventory-effects-and-reconciliation.md): Documents separate inventory ledger effects, reconciliation outcomes, and explicit processing-state evidence.
+
+- [Inventory Effects & Reconciliation Representation](docs/architecture/inventory-effects-and-reconciliation.md): Documents separate inventory ledger effects, reconciliation outcomes, and explicit processing-state evidence.
+
+- [Integrity Constraints & Operational Query Tuning](docs/database/integrity-and-query-tuning.md): Documents uniqueness/timestamp invariants, targeted operational indexes, fault diagnosis with query plans, and database vs. application duplicate policy.
+
+- [Integrity Constraints & Operational Query Tuning](docs/database/integrity-and-query-tuning.md): Documents uniqueness/timestamp invariants, targeted operational indexes, fault diagnosis with query plans, and database vs. application duplicate policy.
+
+- [V1 API Schema Map & Migration Plan](docs/database/schema-map-and-migration-plan.md): Connects v1 API contract fields to PostgreSQL persistence tables/constraints and defines the intentionally unimplemented next-sprint workflows.
