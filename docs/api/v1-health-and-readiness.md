@@ -47,3 +47,12 @@ At this stage of the service, `GET /api/v1/health` **does not** execute `SELECT 
 
 
 
+---
+## 5. Readiness Status-Code Policy (`503 Service Unavailable` vs. `200 OK` Degraded Body)
+### Chosen Policy
+- **`200 OK` (`status: "ok"`):** Returned only when the process is alive and its `PersistenceReadinessProbe` (`src/persistence/readiness.ts`) does not report an unreachable dependency (`UnconfiguredPersistenceReadinessProbe` honestly reports `databaseChecked: false` until PostgreSQL pool checks exist).
+- **`503 Service Unavailable` (`status: "not_ready"`):** Returned whenever `PersistenceReadinessProbe.checkReachable()` reports `reachable: false`. The payload explicitly keeps `liveness.status: "alive"` while setting `readiness.status: "not_ready"`, `databaseChecked: true`, and a safe public reason (`"Persistence dependency is currently unreachable"`), accompanied by `x-request-id` correlation and structured operator diagnostics.
+### Why `503 Service Unavailable` Beats Returning `200 OK` with a Degraded JSON Body
+1. **Standard Load-Balancer & Reverse-Proxy Routing:** Infrastructure load balancers, Kubernetes readiness probes, and API gateways determine traffic eligibility from the HTTP status code (`2xx` = route traffic, `503` = drain/stop routing) without parsing custom JSON fields. Returning `200 OK` with `{ "status": "degraded" }` causes standard HTTP health checks to keep routing write traffic (`POST /api/v1/stock-snapshots`, `POST /api/v1/warehouse-receipts`) to an instance whose database dependency is down.
+2. **Clean Liveness vs. Readiness Separation:** Because `GET /health` and `liveness.status` continue reporting `"alive"` during a `503` readiness failure, orchestrators know **not** to kill and restart the Node.js process during a transient PostgreSQL outage, while traffic routers immediately pause incoming API traffic until `GET /api/v1/health` recovers to `200 OK`.
+3. **Predictable Operational Alerting:** HTTP-level monitoring and upstream partner integrations can distinguish healthy (`200`), bad client request (`400`), unexpected server defect (`500`), and dependency unavailability (`503`) uniformly without bespoke payload inspection.

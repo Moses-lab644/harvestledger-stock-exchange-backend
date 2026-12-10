@@ -1,4 +1,4 @@
-﻿import { errorResponseSchema } from './schemas.js';
+import { errorResponseSchema } from './schemas.js';
 export const v1CorrelationHeadersSchema = {
   type: 'object',
   properties: {
@@ -49,6 +49,45 @@ export const v1HealthResponseSchema = {
     timestamp: { type: 'string', format: 'date-time' },
   },
 } as const;
+export const v1HealthNotReadyResponseSchema = {
+  type: 'object',
+  required: [
+    'status',
+    'service',
+    'apiVersion',
+    'requestId',
+    'liveness',
+    'readiness',
+    'timestamp',
+  ],
+  additionalProperties: false,
+  properties: {
+    status: { type: 'string', enum: ['not_ready'] },
+    service: { type: 'string', enum: ['harvestledger-exchange-api'] },
+    apiVersion: { type: 'string', enum: ['v1'] },
+    requestId: { type: 'string', minLength: 1 },
+    liveness: {
+      type: 'object',
+      required: ['status'],
+      additionalProperties: false,
+      properties: {
+        status: { type: 'string', enum: ['alive'] },
+      },
+    },
+    readiness: {
+      type: 'object',
+      required: ['status', 'httpReady', 'databaseChecked', 'reason'],
+      additionalProperties: false,
+      properties: {
+        status: { type: 'string', enum: ['not_ready'] },
+        httpReady: { type: 'boolean', enum: [true] },
+        databaseChecked: { type: 'boolean', enum: [true] },
+        reason: { type: 'string', minLength: 1 },
+      },
+    },
+    timestamp: { type: 'string', format: 'date-time' },
+  },
+} as const;
 export const v1DiscoveryResponseSchema = {
   type: 'object',
   required: ['service', 'apiVersion', 'requestId', 'endpoints'],
@@ -75,6 +114,7 @@ export const getV1HealthRouteSchema = {
     200: v1HealthResponseSchema,
     400: errorResponseSchema,
     500: errorResponseSchema,
+    503: v1HealthNotReadyResponseSchema,
   },
 } as const;
 export const getV1DiscoveryRouteSchema = {
@@ -85,5 +125,3 @@ export const getV1DiscoveryRouteSchema = {
     500: errorResponseSchema,
   },
 } as const;
-
-
