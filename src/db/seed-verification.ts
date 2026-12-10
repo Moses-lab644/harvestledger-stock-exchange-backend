@@ -15,6 +15,32 @@ export interface SeedVerificationSummary {
   unlinkedCheckPassed: boolean;
   missingSnapshotFkRejected: boolean;
 }
+interface PgErrorLike {
+  code?: string;
+  constraint?: string;
+  message?: string;
+}
+export function isExpectedForeignKeyError(
+  err: unknown,
+  expectedConstraint: string
+): boolean {
+  if (!err || typeof err !== 'object') {
+    return false;
+  }
+  const pgErr = err as PgErrorLike;
+  const codeMatches = pgErr.code === undefined || pgErr.code === '23503';
+  const constraintMatches =
+    pgErr.constraint === expectedConstraint ||
+    (typeof pgErr.message === 'string' &&
+      pgErr.message.includes(expectedConstraint));
+  return codeMatches && constraintMatches;
+}
+/**
+ * Verifies that 0001_initial_schema.sql and 0002_seed_synthetic_domain.sql
+ * populated the expected linked and unlinked synthetic records and that
+ * PostgreSQL foreign keys reject unlinked memberships and missing snapshots
+ * for their exact expected constraint names (re-throwing any unrelated error).
+ */
 export async function verifyDomainSeedAndConstraints(
   executor: SqlExecutor
 ): Promise<SeedVerificationSummary> {
@@ -36,6 +62,7 @@ export async function verifyDomainSeedAndConstraints(
   const linkedTomatoSuppliers = membershipsRes.rows
     .filter((r) => r.sku === 'sku_tomato_roma_crate')
     .map((r) => String(r.supplier_id));
+  // Probe 1: unlinked supplier-product pairing must fail specifically on fk_receipts_membership
   let unlinkedCheckPassed = false;
   await executor.query('BEGIN');
   try {
@@ -49,7 +76,10 @@ export async function verifyDomainSeedAndConstraints(
         '2026-12-09T12:00:00Z'
       )`
     );
-  } catch {
+  } catch (err) {
+    if (!isExpectedForeignKeyError(err, 'fk_receipts_membership')) {
+      throw err;
+    }
     unlinkedCheckPassed = true;
   } finally {
     await executor.query('ROLLBACK');
@@ -59,6 +89,7 @@ export async function verifyDomainSeedAndConstraints(
       'Expected foreign key fk_receipts_membership to reject unlinked (sup_riv_003, sku_tomato_roma_crate).'
     );
   }
+  // Probe 2: missing snapshot_id must fail specifically on warehouse_receipts_snapshot_id_fkey
   let missingSnapshotFkRejected = false;
   await executor.query('BEGIN');
   try {
@@ -72,14 +103,17 @@ export async function verifyDomainSeedAndConstraints(
         '2026-12-09T12:05:00Z'
       )`
     );
-  } catch {
+  } catch (err) {
+    if (!isExpectedForeignKeyError(err, 'warehouse_receipts_snapshot_id_fkey')) {
+      throw err;
+    }
     missingSnapshotFkRejected = true;
   } finally {
     await executor.query('ROLLBACK');
   }
   if (!missingSnapshotFkRejected) {
     throw new Error(
-      'Expected foreign key to reject missing snapshot_id on warehouse_receipts.'
+      'Expected foreign key warehouse_receipts_snapshot_id_fkey to reject missing snapshot_id.'
     );
   }
   return {

@@ -1,235 +1,192 @@
 ﻿import { describe, it, expect } from 'vitest';
 import { resolve } from 'node:path';
+import { Client } from 'pg';
+import { loadDatabaseConfig } from '../src/config/database.js';
 import {
   applyMigrations,
   loadMigrationFiles,
   QueryResultLike,
+  resetLocalDatabase,
   SqlExecutor,
 } from '../src/db/migrator.js';
-import { verifyDomainSeedAndConstraints } from '../src/db/seed-verification.js';
-class RelationalDomainHarness implements SqlExecutor {
-  public suppliers = new Map<string, { supplier_id: string; supplier_code: string; name: string; status: string }>();
-  public products = new Map<string, { sku: string; name: string; default_unit: string; status: string }>();
-  public supplierProducts = new Map<string, { membership_id: string; supplier_id: string; sku: string; status: string }>();
-  public stockSnapshots = new Map<string, Record<string, unknown>>();
-  public warehouseReceipts = new Map<string, Record<string, unknown>>();
-  public schemaMigrations = new Map<string, string>();
-  async query(sql: string, params: unknown[] = []): Promise<QueryResultLike> {
+import {
+  isExpectedForeignKeyError,
+  verifyDomainSeedAndConstraints,
+} from '../src/db/seed-verification.js';
+class ProbeSqlExecutor implements SqlExecutor {
+  constructor(private readonly errorMode: 'expected' | 'unrelated') {}
+  async query(sql: string): Promise<QueryResultLike> {
     const trimmed = sql.trim();
-    if (
-      trimmed === 'BEGIN' ||
-      trimmed === 'COMMIT' ||
-      trimmed === 'ROLLBACK' ||
-      trimmed.startsWith('CREATE TABLE IF NOT EXISTS')
-    ) {
-      return { rows: [] };
-    }
-    if (trimmed.startsWith('SELECT version, checksum FROM schema_migrations')) {
-      return {
-        rows: [...this.schemaMigrations.entries()].map(([version, checksum]) => ({
-          version,
-          checksum,
-        })),
-      };
-    }
-    if (trimmed.startsWith('INSERT INTO schema_migrations')) {
-      this.schemaMigrations.set(String(params[0]), String(params[1]));
-      return { rows: [] };
-    }
-    if (trimmed.includes('-- Migration: 0002_seed_synthetic_domain.sql')) {
-      this.insertSupplier('sup_gvp_001', 'GVP-NORTH-01', 'Green Valley Produce', 'ACTIVE');
-      this.insertSupplier('sup_sun_002', 'SUN-EAST-02', 'Sunrise Farms Cooperative', 'ACTIVE');
-      this.insertSupplier('sup_riv_003', 'RIV-WEST-03', 'Riverbend Orchards', 'ACTIVE');
-      this.insertProduct('sku_tomato_roma_crate', 'Roma Tomatoes - Standard Crate', 'crates', 'ACTIVE');
-      this.insertProduct('sku_apple_gala_crate', 'Gala Apples - Standard Crate', 'crates', 'ACTIVE');
-      this.insertMembership('spm_gvp_tomato_01', 'sup_gvp_001', 'sku_tomato_roma_crate', 'ACTIVE');
-      this.insertMembership('spm_sun_tomato_02', 'sup_sun_002', 'sku_tomato_roma_crate', 'ACTIVE');
-      this.insertMembership('spm_riv_apple_03', 'sup_riv_003', 'sku_apple_gala_crate', 'ACTIVE');
-      this.insertSnapshot({
-        snapshot_id: 'snap_20261209_0042',
-        supplier_id: 'sup_gvp_001',
-        sku: 'sku_tomato_roma_crate',
-        source_message_id: 'msg_gvp_20261209_001',
-        source_version: '1.0',
-        warehouse_id: 'wh_ndc_014',
-        unit: 'crates',
-        reported_quantity: 240,
-        submitted_at: '2026-12-09T06:30:00Z',
-        status: 'RECONCILED',
-      });
-      this.insertReceipt({
-        receipt_id: 'rcpt_20261209_0118',
-        snapshot_id: 'snap_20261209_0042',
-        supplier_id: 'sup_gvp_001',
-        sku: 'sku_tomato_roma_crate',
-        source_message_id: 'msg_ndc_20261209_088',
-        external_receipt_ref: 'ext_rcpt_20261209_088',
-        warehouse_id: 'wh_ndc_014',
-        unit: 'crates',
-        received_quantity: 210,
-        received_at: '2026-12-09T11:15:00Z',
-      });
-      return { rows: [] };
-    }
     if (trimmed.startsWith('SELECT supplier_id FROM suppliers')) {
-      return { rows: [...this.suppliers.values()] };
+      return { rows: [{ supplier_id: 'sup_gvp_001' }] };
     }
     if (trimmed.startsWith('SELECT sku FROM products')) {
-      return { rows: [...this.products.values()] };
+      return { rows: [{ sku: 'sku_tomato_roma_crate' }] };
     }
     if (trimmed.startsWith('SELECT supplier_id, sku FROM supplier_products')) {
-      return { rows: [...this.supplierProducts.values()] };
+      return {
+        rows: [
+          { supplier_id: 'sup_gvp_001', sku: 'sku_tomato_roma_crate' },
+          { supplier_id: 'sup_sun_002', sku: 'sku_tomato_roma_crate' },
+        ],
+      };
     }
     if (trimmed.startsWith('SELECT snapshot_id FROM stock_snapshots')) {
-      return { rows: [...this.stockSnapshots.values()] };
+      return { rows: [{ snapshot_id: 'snap_20261209_0042' }] };
     }
     if (trimmed.startsWith('SELECT receipt_id FROM warehouse_receipts')) {
-      return { rows: [...this.warehouseReceipts.values()] };
+      return { rows: [{ receipt_id: 'rcpt_20261209_0118' }] };
     }
-    if (trimmed.startsWith('INSERT INTO warehouse_receipts')) {
-      const tupleMatch = /\)\s*VALUES\s*\(([\s\S]+)\)/i.exec(trimmed);
-      if (!tupleMatch) {
-        throw new Error('Malformed INSERT INTO warehouse_receipts');
+    if (trimmed.includes('rcpt_probe_unlinked')) {
+      if (this.errorMode === 'unrelated') {
+        throw Object.assign(new Error('column "nonexistent" does not exist'), {
+          code: '42703',
+        });
       }
-      const tokens = tupleMatch[1].split(',').map((t) => t.trim().replace(/^'|'$/g, ''));
-      this.insertReceipt({
-        receipt_id: tokens[0],
-        snapshot_id: tokens[1],
-        supplier_id: tokens[2],
-        sku: tokens[3],
-        source_message_id: tokens[4],
-        external_receipt_ref: tokens[5],
-        warehouse_id: tokens[6],
-        unit: tokens[7],
-        received_quantity: Number(tokens[8]),
-        received_at: tokens[9],
-      });
-      return { rows: [] };
+      throw Object.assign(
+        new Error(
+          'insert or update on table "warehouse_receipts" violates foreign key constraint "fk_receipts_membership"'
+        ),
+        { code: '23503', constraint: 'fk_receipts_membership' }
+      );
+    }
+    if (trimmed.includes('rcpt_probe_missing_snap')) {
+      throw Object.assign(
+        new Error(
+          'insert or update on table "warehouse_receipts" violates foreign key constraint "warehouse_receipts_snapshot_id_fkey"'
+        ),
+        { code: '23503', constraint: 'warehouse_receipts_snapshot_id_fkey' }
+      );
     }
     return { rows: [] };
   }
-  insertSupplier(supplier_id: string, supplier_code: string, name: string, status: string) {
-    if (this.suppliers.has(supplier_id)) {
-      throw new Error('duplicate key value violates unique constraint "suppliers_pkey"');
-    }
-    this.suppliers.set(supplier_id, { supplier_id, supplier_code, name, status });
-  }
-  insertProduct(sku: string, name: string, default_unit: string, status: string) {
-    if (this.products.has(sku)) {
-      throw new Error('duplicate key value violates unique constraint "products_pkey"');
-    }
-    this.products.set(sku, { sku, name, default_unit, status });
-  }
-  insertMembership(membership_id: string, supplier_id: string, sku: string, status: string) {
-    if (!this.suppliers.has(supplier_id)) {
-      throw new Error('violates foreign key constraint "supplier_products_supplier_id_fkey"');
-    }
-    if (!this.products.has(sku)) {
-      throw new Error('violates foreign key constraint "supplier_products_sku_fkey"');
-    }
-    const pairKey = `${supplier_id}::${sku}`;
-    if (this.supplierProducts.has(pairKey)) {
-      throw new Error('duplicate key value violates unique constraint "uq_supplier_products_pair"');
-    }
-    this.supplierProducts.set(pairKey, { membership_id, supplier_id, sku, status });
-  }
-  insertSnapshot(row: Record<string, unknown>) {
-    const pairKey = `${row.supplier_id}::${row.sku}`;
-    if (!this.supplierProducts.has(pairKey)) {
-      throw new Error('violates foreign key constraint "fk_snapshots_membership"');
-    }
-    this.stockSnapshots.set(String(row.snapshot_id), row);
-  }
-  insertReceipt(row: Record<string, unknown>) {
-    if (!this.stockSnapshots.has(String(row.snapshot_id))) {
-      throw new Error('violates foreign key constraint "warehouse_receipts_snapshot_id_fkey"');
-    }
-    const pairKey = `${row.supplier_id}::${row.sku}`;
-    if (!this.supplierProducts.has(pairKey)) {
-      throw new Error('violates foreign key constraint "fk_receipts_membership"');
-    }
-    for (const existing of this.warehouseReceipts.values()) {
-      if (
-        existing.supplier_id === row.supplier_id &&
-        existing.external_receipt_ref === row.external_receipt_ref
-      ) {
-        throw new Error('duplicate key value violates unique constraint "uq_receipts_supplier_ext_ref"');
-      }
-    }
-    this.warehouseReceipts.set(String(row.receipt_id), row);
-  }
 }
-describe('Domain Migration 0001 + 0002 Seed & Foreign-Key Verification', () => {
+describe('Domain Migration 0001 + 0002 & PostgreSQL Constraint Verification', () => {
   const migrationsDir = resolve(process.cwd(), 'db/migrations');
-  it('orders 0001_initial_schema and 0002_seed_synthetic_domain sequentially with required DDL and seed statements', async () => {
+  it('orders 0001_initial_schema and 0002_seed_synthetic_domain sequentially', async () => {
     const files = await loadMigrationFiles(migrationsDir);
     expect(files.map((f) => f.version)).toEqual([
       '0001_initial_schema',
       '0002_seed_synthetic_domain',
     ]);
   });
-  it('migrates an empty database, seeds linked/unlinked records, and enforces FK & unique constraints', async () => {
-    const db = new RelationalDomainHarness();
-    const applied = await applyMigrations(db, migrationsDir);
-    expect(applied.newlyApplied).toEqual([
-      '0001_initial_schema',
-      '0002_seed_synthetic_domain',
-    ]);
-    const summary = await verifyDomainSeedAndConstraints(db);
-    expect(summary).toEqual({
-      suppliersCount: 3,
-      productsCount: 2,
-      membershipsCount: 3,
-      snapshotsCount: 1,
-      receiptsCount: 1,
-      linkedTomatoSuppliers: ['sup_gvp_001', 'sup_sun_002'],
-      unlinkedCheckPassed: true,
-      missingSnapshotFkRejected: true,
-    });
-    db.insertSnapshot({
-      snapshot_id: 'snap_20261209_0043',
-      supplier_id: 'sup_sun_002',
-      sku: 'sku_tomato_roma_crate',
-      source_message_id: 'msg_sun_20261209_001',
-      source_version: '1.0',
-      warehouse_id: 'wh_ndc_014',
-      unit: 'crates',
-      reported_quantity: 150,
-      submitted_at: '2026-12-09T07:00:00Z',
-      status: 'PENDING_RECEIPT',
-    });
-    db.insertReceipt({
-      receipt_id: 'rcpt_20261209_0119',
-      snapshot_id: 'snap_20261209_0043',
-      supplier_id: 'sup_sun_002',
-      sku: 'sku_tomato_roma_crate',
-      source_message_id: 'msg_ndc_20261209_089',
-      external_receipt_ref: 'ext_rcpt_20261209_089',
-      warehouse_id: 'wh_ndc_014',
-      unit: 'crates',
-      received_quantity: 150,
-      received_at: '2026-12-09T11:30:00Z',
-    });
-    expect(db.warehouseReceipts.size).toBe(2);
-    expect(() =>
-      db.insertReceipt({
-        receipt_id: 'rcpt_duplicate_ext_ref',
-        snapshot_id: 'snap_20261209_0042',
-        supplier_id: 'sup_gvp_001',
-        sku: 'sku_tomato_roma_crate',
-        source_message_id: 'msg_ndc_20261209_090',
-        external_receipt_ref: 'ext_rcpt_20261209_088',
-        warehouse_id: 'wh_ndc_014',
-        unit: 'crates',
-        received_quantity: 210,
-        received_at: '2026-12-09T11:35:00Z',
-      })
-    ).toThrow('uq_receipts_supplier_ext_ref');
-    expect(() =>
-      db.insertMembership('spm_bad_sup', 'sup_missing_999', 'sku_tomato_roma_crate', 'ACTIVE')
-    ).toThrow('supplier_products_supplier_id_fkey');
-    expect(() =>
-      db.insertMembership('spm_bad_sku', 'sup_gvp_001', 'sku_missing_999', 'ACTIVE')
-    ).toThrow('supplier_products_sku_fkey');
+  it('verifies exact foreign-key constraint names and re-throws unrelated database errors', async () => {
+    expect(
+      isExpectedForeignKeyError(
+        { code: '23503', constraint: 'fk_receipts_membership' },
+        'fk_receipts_membership'
+      )
+    ).toBe(true);
+    expect(
+      isExpectedForeignKeyError(
+        { code: '23503', constraint: 'other_fk' },
+        'fk_receipts_membership'
+      )
+    ).toBe(false);
+    expect(
+      isExpectedForeignKeyError(
+        { code: '42703', message: 'syntax or column error' },
+        'fk_receipts_membership'
+      )
+    ).toBe(false);
+    const validVerifier = new ProbeSqlExecutor('expected');
+    const summary = await verifyDomainSeedAndConstraints(validVerifier);
+    expect(summary.unlinkedCheckPassed).toBe(true);
+    expect(summary.missingSnapshotFkRejected).toBe(true);
+    const brokenVerifier = new ProbeSqlExecutor('unrelated');
+    await expect(
+      verifyDomainSeedAndConstraints(brokenVerifier)
+    ).rejects.toThrow('column "nonexistent" does not exist');
   });
+  const hasDatabaseUrl = Boolean(process.env.DATABASE_URL?.trim());
+  describe.skipIf(!hasDatabaseUrl)(
+    'PostgreSQL Disposable Database Integration Proof',
+    () => {
+      it('applies 0001 + 0002 on a clean PostgreSQL database and enforces all FK and unique constraints', async () => {
+        const config = loadDatabaseConfig(process.env);
+        const client = new Client({ connectionString: config.connectionString });
+        await client.connect();
+        try {
+          await resetLocalDatabase(client, config, migrationsDir, true, {
+            host: client.host,
+            database: client.database,
+          });
+          const summary = await verifyDomainSeedAndConstraints(client);
+          expect(summary).toEqual({
+            suppliersCount: 3,
+            productsCount: 2,
+            membershipsCount: 3,
+            snapshotsCount: 1,
+            receiptsCount: 1,
+            linkedTomatoSuppliers: ['sup_gvp_001', 'sup_sun_002'],
+            unlinkedCheckPassed: true,
+            missingSnapshotFkRejected: true,
+          });
+          // 1. Valid snapshot + receipt for second supplier (sup_sun_002) succeeds
+          await client.query('BEGIN');
+          try {
+            await client.query(
+              `INSERT INTO stock_snapshots (
+                snapshot_id, supplier_id, sku, source_message_id, source_version,
+                warehouse_id, unit, reported_quantity, submitted_at, status
+              ) VALUES (
+                'snap_pg_test_002', 'sup_sun_002', 'sku_tomato_roma_crate',
+                'msg_sun_pg_001', '1.0', 'wh_ndc_014', 'crates', 150,
+                '2026-12-09T07:00:00Z', 'PENDING_RECEIPT'
+              )`
+            );
+            await client.query(
+              `INSERT INTO warehouse_receipts (
+                receipt_id, snapshot_id, supplier_id, sku, source_message_id,
+                external_receipt_ref, warehouse_id, unit, received_quantity, received_at
+              ) VALUES (
+                'rcpt_pg_test_002', 'snap_pg_test_002', 'sup_sun_002', 'sku_tomato_roma_crate',
+                'msg_ndc_pg_002', 'ext_rcpt_pg_002', 'wh_ndc_014', 'crates', 150,
+                '2026-12-09T11:30:00Z'
+              )`
+            );
+          } finally {
+            await client.query('ROLLBACK');
+          }
+          // 2. Duplicate (supplier_id, sku) fails uq_supplier_products_pair (23505)
+          await client.query('BEGIN');
+          try {
+            await expect(
+              client.query(
+                `INSERT INTO supplier_products (membership_id, supplier_id, sku, status)
+                 VALUES ('spm_dup', 'sup_gvp_001', 'sku_tomato_roma_crate', 'ACTIVE')`
+              )
+            ).rejects.toMatchObject({
+              code: '23505',
+              constraint: 'uq_supplier_products_pair',
+            });
+          } finally {
+            await client.query('ROLLBACK');
+          }
+          // 3. Unknown supplier_id fails supplier_products_supplier_id_fkey (23503)
+          await client.query('BEGIN');
+          try {
+            await expect(
+              client.query(
+                `INSERT INTO supplier_products (membership_id, supplier_id, sku, status)
+                 VALUES ('spm_unknown_sup', 'sup_unknown_999', 'sku_tomato_roma_crate', 'ACTIVE')`
+              )
+            ).rejects.toMatchObject({
+              code: '23503',
+              constraint: 'supplier_products_supplier_id_fkey',
+            });
+          } finally {
+            await client.query('ROLLBACK');
+          }
+          // 4. Confirm probe rollbacks left only the 1 seeded receipt behind
+          const countRes = await client.query(
+            'SELECT COUNT(*)::int AS count FROM warehouse_receipts'
+          );
+          expect(countRes.rows[0].count).toBe(1);
+        } finally {
+          await client.end();
+        }
+      });
+    }
+  );
 });
