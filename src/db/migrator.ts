@@ -18,8 +18,12 @@ export interface MigrationStatusReport {
   applied: Array<{ version: string; appliedAt: string }>;
   pending: string[];
 }
+export interface EffectiveConnectionTarget {
+  host?: string | null;
+  database?: string | null;
+}
 const MIGRATION_FILE_PATTERN = /^(\d{4}_[a-z0-9_]+)\.sql$/;
-const ALLOWED_LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1']);
+const ALLOWED_LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 const ALLOWED_DISPOSABLE_DATABASES = new Set([
   'harvestledger_dev',
   'harvestledger_test',
@@ -30,21 +34,46 @@ export function computeChecksum(sql: string): string {
 }
 export function assertSafeDisposableTarget(
   config: DatabaseConfig,
-  confirmed: boolean
+  confirmed: boolean,
+  effectiveTarget?: EffectiveConnectionTarget
 ): void {
   if (!confirmed) {
     throw new Error(
       'Refusing to reset database without explicit confirmation. Pass --confirm-local-reset (or set CONFIRM_LOCAL_RESET=true).'
     );
   }
-  if (!ALLOWED_LOCAL_HOSTS.has(config.host.toLowerCase())) {
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(config.connectionString);
+  } catch {
+    throw new Error('Refusing to reset database: invalid connectionString URL.');
+  }
+  for (const [paramKey, paramValue] of parsedUrl.searchParams.entries()) {
+    const lowerKey = paramKey.toLowerCase();
+    if (
+      lowerKey === 'host' ||
+      lowerKey === 'hostaddr' ||
+      lowerKey === 'dbname' ||
+      lowerKey === 'service'
+    ) {
+      throw new Error(
+        `Refusing to reset database: connection-string query parameter '${paramKey}=${paramValue}' overrides the effective target.`
+      );
+    }
+  }
+  const effectiveHost = (effectiveTarget?.host ?? config.host).trim().toLowerCase();
+  const effectiveDatabase = (effectiveTarget?.database ?? config.database).trim();
+  if (!ALLOWED_LOCAL_HOSTS.has(config.host.toLowerCase()) || !ALLOWED_LOCAL_HOSTS.has(effectiveHost)) {
     throw new Error(
-      `Refusing to reset non-local host '${config.host}'. Reset is restricted to localhost (127.0.0.1 / ::1).`
+      `Refusing to reset non-local host '${effectiveHost || config.host}'. Reset is restricted to localhost (127.0.0.1 / ::1).`
     );
   }
-  if (!ALLOWED_DISPOSABLE_DATABASES.has(config.database)) {
+  if (
+    !ALLOWED_DISPOSABLE_DATABASES.has(config.database) ||
+    !ALLOWED_DISPOSABLE_DATABASES.has(effectiveDatabase)
+  ) {
     throw new Error(
-      `Refusing to reset database '${config.database}'. Reset is restricted to dedicated local databases: harvestledger_dev, harvestledger_test.`
+      `Refusing to reset database '${effectiveDatabase || config.database}'. Reset is restricted to dedicated local databases: harvestledger_dev, harvestledger_test.`
     );
   }
 }
@@ -65,27 +94,18 @@ export async function loadMigrationFiles(
     const version = match[1];
     const prefix = version.slice(0, 4);
     if (seenPrefixes.has(prefix)) {
-      throw new Error(
-        `Duplicate migration sequence prefix '${prefix}' found in '${filename}'.`
-      );
+      throw new Error(`Duplicate migration sequence prefix '${prefix}' found in '${filename}'.`);
     }
     seenPrefixes.add(prefix);
     const sql = await readFile(join(migrationsDir, filename), 'utf8');
     if (!sql.trim()) {
       throw new Error(`Migration file '${filename}' is empty.`);
     }
-    migrations.push({
-      version,
-      filename,
-      sql,
-      checksum: computeChecksum(sql),
-    });
+    migrations.push({ version, filename, sql, checksum: computeChecksum(sql) });
   }
   return migrations;
 }
-export async function ensureMigrationsTable(
-  executor: SqlExecutor
-): Promise<void> {
+export async function ensureMigrationsTable(executor: SqlExecutor): Promise<void> {
   await executor.query(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
       version    VARCHAR(128) PRIMARY KEY,
@@ -148,9 +168,7 @@ export async function getMigrationStatus(
   const appliedByVersion = new Map<string, string>();
   for (const row of existingResult.rows) {
     const appliedAt =
-      row.applied_at instanceof Date
-        ? row.applied_at.toISOString()
-        : String(row.applied_at);
+      row.applied_at instanceof Date ? row.applied_at.toISOString() : String(row.applied_at);
     appliedByVersion.set(String(row.version), appliedAt);
   }
   const applied: Array<{ version: string; appliedAt: string }> = [];
@@ -165,17 +183,14 @@ export async function getMigrationStatus(
   }
   return { applied, pending };
 }
-/**
- * Destructively resets ONLY a confirmed, dedicated local disposable database
- * (harvestledger_dev or harvestledger_test on localhost) and re-applies all migrations.
- */
 export async function resetLocalDatabase(
   executor: SqlExecutor,
   config: DatabaseConfig,
   migrationsDir: string,
-  confirmed: boolean
+  confirmed: boolean,
+  effectiveTarget?: EffectiveConnectionTarget
 ): Promise<{ newlyApplied: string[]; alreadyApplied: string[] }> {
-  assertSafeDisposableTarget(config, confirmed);
+  assertSafeDisposableTarget(config, confirmed, effectiveTarget);
   await executor.query('DROP SCHEMA IF EXISTS public CASCADE');
   await executor.query('CREATE SCHEMA public');
   await executor.query('GRANT ALL ON SCHEMA public TO CURRENT_USER');

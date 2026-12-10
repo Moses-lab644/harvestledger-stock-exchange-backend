@@ -1,4 +1,5 @@
 ﻿import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Client } from 'pg';
 import {
   describeDatabaseConfig,
@@ -6,10 +7,20 @@ import {
 } from '../config/database.js';
 import {
   applyMigrations,
+  assertSafeDisposableTarget,
   getMigrationStatus,
   resetLocalDatabase,
 } from './migrator.js';
 export type MigrationCommand = 'up' | 'status' | 'reset';
+export function isDirectCliInvocation(
+  argv1: string | undefined,
+  moduleUrl: string = import.meta.url
+): boolean {
+  if (!argv1) {
+    return false;
+  }
+  return resolve(argv1) === resolve(fileURLToPath(moduleUrl));
+}
 export async function runMigrationCli(
   command: MigrationCommand = 'up',
   env: NodeJS.ProcessEnv = process.env,
@@ -17,10 +28,17 @@ export async function runMigrationCli(
   options: { confirmLocalReset?: boolean } = {}
 ): Promise<void> {
   const config = loadDatabaseConfig(env);
-  const targetSummary = describeDatabaseConfig(config);
   const confirmed =
     options.confirmLocalReset === true || env.CONFIRM_LOCAL_RESET === 'true';
+  if (command === 'reset') {
+    assertSafeDisposableTarget(config, confirmed);
+  }
   const client = new Client({ connectionString: config.connectionString });
+  const effectiveTarget = { host: client.host, database: client.database };
+  if (command === 'reset') {
+    assertSafeDisposableTarget(config, confirmed, effectiveTarget);
+  }
+  const targetSummary = describeDatabaseConfig(config);
   await client.connect();
   try {
     if (command === 'status') {
@@ -41,7 +59,8 @@ export async function runMigrationCli(
         client,
         config,
         migrationsDir,
-        confirmed
+        confirmed,
+        effectiveTarget
       );
       console.log(
         JSON.stringify({
@@ -64,18 +83,10 @@ export async function runMigrationCli(
     await client.end();
   }
 }
-const isMain =
-  process.argv[1] &&
-  resolve(process.argv[1]) ===
-    resolve(
-      new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
-    );
-if (isMain) {
+if (isDirectCliInvocation(process.argv[1], import.meta.url)) {
   const rawCmd = process.argv[2] ?? 'up';
   if (rawCmd !== 'up' && rawCmd !== 'status' && rawCmd !== 'reset') {
-    console.error(
-      `Unknown migration command '${rawCmd}'. Use 'up', 'status', or 'reset'.`
-    );
+    console.error(`Unknown migration command '${rawCmd}'. Use 'up', 'status', or 'reset'.`);
     process.exit(1);
   }
   const confirmLocalReset = process.argv.includes('--confirm-local-reset');
