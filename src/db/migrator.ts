@@ -23,17 +23,6 @@ export interface EffectiveConnectionTarget {
   database?: string | null;
 }
 const MIGRATION_FILE_PATTERN = /^(\d{4}_[a-z0-9_]+)\.sql$/;
-const LEGACY_COMPATIBLE_TRANSITIONS = new Map<string, ReadonlyMap<string, string>>([
-  [
-    '0001_initial_schema',
-    new Map([
-      [
-        '661f6a5b72c05f37e910fcb0adee86ba60ea450c943f4c0c3506decdf5aa58d5',
-        'c74d90aa62931a1e4cbce1a57602ea355b3b5f9014cec6d91298d85821afe26f',
-      ],
-    ]),
-  ],
-]);
 const ALLOWED_LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 const ALLOWED_DISPOSABLE_DATABASES = new Set([
   'harvestledger_dev',
@@ -144,7 +133,7 @@ export async function applyMigrations(
   for (const migration of files) {
     const existingChecksum = appliedMap.get(migration.version);
     if (existingChecksum !== undefined) {
-      const isLegacyCompatible = LEGACY_COMPATIBLE_TRANSITIONS.get(migration.version)?.get(existingChecksum) === migration.checksum; if (existingChecksum !== migration.checksum && !isLegacyCompatible) {
+      if (existingChecksum !== migration.checksum) {
         throw new Error(
           `Checksum mismatch for already-applied migration '${migration.version}'. Never edit applied migrations; create a new numbered migration instead.`
         );
