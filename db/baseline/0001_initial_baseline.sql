@@ -1,6 +1,5 @@
 -- Initial SQL Baseline: db/baseline/0001_initial_baseline.sql
--- Defines the migration ledger (schema_migrations) alongside the initial domain baseline
--- (suppliers, products, memberships, snapshots, receipts, ledger, reconciliation, idempotency)
+-- Defines schema_migrations ledger alongside suppliers, products, and baseline tables
 -- while keeping db/migrations/0001_initial_schema.sql immutable for existing databases.
 CREATE TABLE IF NOT EXISTS schema_migrations (
   version    VARCHAR(128) PRIMARY KEY,

@@ -34,6 +34,10 @@ describe('Forward-Only SQL Migration Workflow & Initial Schema Baseline', () => 
       resolve(process.cwd(), 'db/baseline/0001_initial_baseline.sql'),
       'utf8',
     );
+    const baselineSql = readFileSync(
+      resolve(process.cwd(), 'db/baseline/0001_initial_baseline.sql'),
+      'utf8',
+    );
     const ledgerSql = readFileSync(
       resolve(process.cwd(), 'db/migrations/0006_schema_migrations_ledger_baseline.sql'),
       'utf8',
@@ -46,6 +50,9 @@ describe('Forward-Only SQL Migration Workflow & Initial Schema Baseline', () => 
     expect(initialSql).toContain('CREATE TABLE IF NOT EXISTS products');
     expect(initialSql).toMatch(/sku\s+VARCHAR\(64\)\s+PRIMARY KEY/);
     expect(initialSql).toMatch(/default_unit\s+VARCHAR\(32\)\s+NOT NULL/);
+    expect(baselineSql).toContain('CREATE TABLE IF NOT EXISTS schema_migrations');
+    expect(baselineSql).toContain('CREATE TABLE IF NOT EXISTS suppliers');
+    expect(baselineSql).toContain('CREATE TABLE IF NOT EXISTS products');
     expect(baselineSql).toContain('CREATE TABLE IF NOT EXISTS schema_migrations');
     expect(baselineSql).toContain('CREATE TABLE IF NOT EXISTS suppliers');
     expect(baselineSql).toContain('CREATE TABLE IF NOT EXISTS products');
