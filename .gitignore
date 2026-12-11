@@ -1,4 +1,4 @@
-# Root ignore rules (initially committed first at 746f5b1)
+﻿# Root ignore rules (initially committed first at 746f5b1)
 # Dependencies
 node_modules/
 # Build output

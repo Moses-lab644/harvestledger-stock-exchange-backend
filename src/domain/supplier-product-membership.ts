@@ -1,4 +1,4 @@
-export interface SupplierRecord {
+﻿export interface SupplierRecord {
   supplierId: string;
   name: string;
   status: 'ACTIVE' | 'SUSPENDED';

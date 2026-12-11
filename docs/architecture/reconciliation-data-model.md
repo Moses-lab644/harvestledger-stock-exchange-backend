@@ -1,4 +1,4 @@
-# Traceable Reconciliation Data Model
+﻿# Traceable Reconciliation Data Model
 > **Scope Note:** This document specifies the logical and relational data model for the HarvestLedger Supplier Stock Exchange prior to generating database migration scripts. No SQL migration files are created in this task.
 ---
 ## 1. Traceability & Operational State Principles

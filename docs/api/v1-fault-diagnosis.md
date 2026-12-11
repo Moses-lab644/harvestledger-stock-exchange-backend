@@ -1,4 +1,4 @@
-# Contract Fault Diagnosis & Regression Record (`/api/v1`)
+﻿# Contract Fault Diagnosis & Regression Record (`/api/v1`)
 ## 1. Fault Diagnosed During HTTP Boundary Verification
 - **Symptom Observed:** During initial Fastify integration setup, two contract mismatches were caught before locking the `/api/v1` HTTP boundary:
   1. **Unversioned Route Exposure / Missing `/api/v1` Prefix:** Registering `app.post('/stock-snapshots', ...)` directly on the root Fastify instance made `/stock-snapshots` respond with `201 Created` while `/api/v1/stock-snapshots` returned `404 Not Found`.

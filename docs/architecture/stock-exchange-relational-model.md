@@ -1,4 +1,4 @@
-# Stock-Exchange Relational Model & Schema Decision
+﻿# Stock-Exchange Relational Model & Schema Decision
 > **Scope Note:** This architecture and schema decision defines the relational model, keys, constraints, authoritative inventory effects, and concrete SQL DDL examples for the next sprint to implement as executable migrations.
 ---
 ## 1. Conceptual & Relational Entity-Relationship Model

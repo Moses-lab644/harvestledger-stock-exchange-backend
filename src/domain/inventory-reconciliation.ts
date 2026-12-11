@@ -1,4 +1,4 @@
-export type InventoryEffectType = 'RECEIPT_INTAKE' | 'ADJUSTMENT_REVERSAL';
+﻿export type InventoryEffectType = 'RECEIPT_INTAKE' | 'ADJUSTMENT_REVERSAL';
 export type InventoryEffectStatus = 'PENDING_POSTING' | 'POSTED' | 'REVERSED';
 export type ReconciliationOutcomeStatus =
   | 'MATCHED'

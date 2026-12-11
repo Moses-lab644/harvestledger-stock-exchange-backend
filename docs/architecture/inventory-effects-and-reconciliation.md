@@ -1,4 +1,4 @@
-# Inventory Effects, Reconciliation Results & Processing-State Evidence
+﻿# Inventory Effects, Reconciliation Results & Processing-State Evidence
 ## 1. Separation of Operational Records & Indirect Relationships
 HarvestLedger models **warehouse receipts**, **inventory effects**, and **reconciliation results** as separate durable tables so receipt acceptance, stock movement, and reconciliation outcomes can be audited independently:
 | Entity / Table | Operational Responsibility | Keys, Audit Timestamps & Constraints |

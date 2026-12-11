@@ -1,4 +1,4 @@
-# HarvestLedger Supplier Stock Exchange
+﻿# HarvestLedger Supplier Stock Exchange
 Backend service baseline for the HarvestLedger Supplier Stock Exchange, built with TypeScript, Node.js, Fastify, PostgreSQL (`pg`), and Vitest.
 ## Requirements
 - Node.js 20 or later

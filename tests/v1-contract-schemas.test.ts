@@ -1,4 +1,4 @@
-import { describe, it, expect, afterAll } from 'vitest';
+﻿import { describe, it, expect, afterAll } from 'vitest';
 import Fastify from 'fastify';
 import {
   API_V1_PREFIX,

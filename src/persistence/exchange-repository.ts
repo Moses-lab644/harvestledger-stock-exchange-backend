@@ -1,4 +1,4 @@
-export interface CreateStockSnapshotRecordInput {
+﻿export interface CreateStockSnapshotRecordInput {
   idempotencyKey?: string;
   sourceMessageId: string;
   sourceVersion: string;

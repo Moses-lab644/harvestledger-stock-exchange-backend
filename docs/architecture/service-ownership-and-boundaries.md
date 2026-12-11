@@ -1,4 +1,4 @@
-# Service Ownership and Bounded Context: HarvestLedger Supplier Stock Exchange
+﻿# Service Ownership and Bounded Context: HarvestLedger Supplier Stock Exchange
 ## 1. Purpose and Bounded Service Scope
 The **HarvestLedger Supplier Stock Exchange** backend is an auditable coordination and reconciliation service connecting agricultural suppliers with regional distribution warehouses. Its core responsibility is to ingest reported supplier stock snapshots, record physical warehouse intake receipts, compare reported versus received quantities, and emit deterministic reconciliation results.
 ### What This Service Owns (In Scope)

@@ -1,4 +1,4 @@
-export const API_V1_PREFIX = '/api/v1' as const;
+﻿export const API_V1_PREFIX = '/api/v1' as const;
 export const idempotencyHeadersSchema = {
   type: 'object',
   required: ['idempotency-key'],

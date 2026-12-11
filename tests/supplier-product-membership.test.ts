@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+﻿import { describe, it, expect } from 'vitest';
 import {
   SupplierProductRegistry,
   SUPPLIER_PRODUCT_FIXTURES,

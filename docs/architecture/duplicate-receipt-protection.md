@@ -1,4 +1,4 @@
-# Architecture Decision & Defense: Duplicate-Receipt Protection Design
+﻿# Architecture Decision & Defense: Duplicate-Receipt Protection Design
 ## 1. Problem Statement & Business Invariant
 Warehouse intake endpoints (`POST /api/v1/warehouse-receipts`) receive deliveries over intermittent connections where retries and near-concurrent duplicate requests frequently occur.
 - **Required Receipt Identity (Supplier-Scoped):** A physical receipt is uniquely identified by the composite pair **`(supplier_id, external_receipt_ref)`**—combining the supplier reference (`supplier_id`) with the supplier/delivery external receipt reference (`external_receipt_ref`).

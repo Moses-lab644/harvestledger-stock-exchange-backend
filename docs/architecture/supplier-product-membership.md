@@ -1,4 +1,4 @@
-# Supplier-Product Membership Specification
+﻿# Supplier-Product Membership Specification
 ## 1. Purpose & Operational Role
 Before a supplier stock snapshot or warehouse receipt can be accepted for reconciliation, HarvestLedger must verify not only that the **supplier** and **product** exist independently, but that the **specific supplier is authorized to supply that specific product**.
 Modeling explicit **supplier-product membership** (`supplier_products`) prevents unapproved or misconfigured pairings from entering warehouse intake while giving operations clear diagnostics when a submission fails.

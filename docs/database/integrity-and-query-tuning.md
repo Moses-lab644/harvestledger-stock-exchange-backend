@@ -1,4 +1,4 @@
-# Integrity Constraints, Operational Query Tuning & Fault Diagnosis
+﻿# Integrity Constraints, Operational Query Tuning & Fault Diagnosis
 ## 1. Deliberate Integrity Constraints, Nonblank Identifiers & Timestamp Invariants (`0004_integrity_and_operational_indexes.sql`)
 | Table | Constraint / Check | Invariant Protected |
 | :--- | :--- | :--- |

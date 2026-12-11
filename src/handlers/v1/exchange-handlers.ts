@@ -1,4 +1,4 @@
-import { FastifyReply, FastifyRequest } from 'fastify';
+﻿import { FastifyReply, FastifyRequest } from 'fastify';
 import { ExchangeApplicationService } from '../../services/exchange-service.js';
 export interface CreateStockSnapshotBody {
   sourceMessageId: string;
