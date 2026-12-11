@@ -44,7 +44,9 @@ function createSelfSignedCertPem(privateKey: ReturnType<typeof generateKeyPairSy
   const b64 = certDer.toString('base64').match(/.{1,64}/g)?.join('\n') ?? '';
   return `-----BEGIN CERTIFICATE-----\n${b64}\n-----END CERTIFICATE-----\n`;
 }
+import { EventEmitter } from 'node:events';
 import { buildApp } from '../src/app.js';
+import { startServer } from '../src/server.js';
 import {
   ConfigError,
   loadPostgresConnectionConfig,
@@ -246,5 +248,33 @@ describe('PostgreSQL Connection Config, Pool Lifecycle & Readiness Probe', () =>
     } finally {
       await app.close();
     }
+  });
+  it('closes the injected PostgreSQL pool exactly once when the running server receives SIGTERM/SIGINT shutdown signals', async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [{ ok: 1 }] });
+    const end = vi.fn().mockResolvedValue(undefined);
+    const pool: PostgresPoolLike = { query, end };
+    const signals = new EventEmitter();
+    const exit = vi.fn();
+    const handle = await startServer({
+      env: {
+        NODE_ENV: 'test',
+        PORT: '0',
+        HOST: '127.0.0.1',
+        DATABASE_URL: 'postgresql://harvest_dev:secret@localhost:5432/harvestledger_dev',
+      },
+      loadEnvFile: false,
+      dbPool: pool,
+      logger: false,
+      signalTarget: signals,
+      exit,
+    });
+    expect(handle).toBeDefined();
+    // Emit duplicate shutdown signals to confirm orderly cleanup is idempotent
+    signals.emit('SIGTERM', 'SIGTERM');
+    signals.emit('SIGINT', 'SIGINT');
+    await handle!.shutdown('SIGTERM');
+    expect(end).toHaveBeenCalledTimes(1);
+    expect(exit).toHaveBeenCalledTimes(1);
+    expect(exit).toHaveBeenCalledWith(0);
   });
 });
