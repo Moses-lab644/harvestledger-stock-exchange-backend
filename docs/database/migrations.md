@@ -108,3 +108,47 @@ Executed against dedicated disposable test database `harvestledger_test` on Post
 \$ npm run db:migrate
 {"target":"harvest_dev@localhost:5432/harvestledger_test","newlyApplied":[],"alreadyApplied":["0001_initial_schema","0002_seed_synthetic_domain","0003_inventory_effects_and_reconciliation","0004_integrity_and_operational_indexes"]}
 ```
+### Initial Schema Baseline (`db/migrations/0001_initial_schema.sql`) & Ledger (`src/db/migrator.ts`)
+- **Migration Ledger (`ensureMigrationsTable` in `src/db/migrator.ts`):**
+  ```sql
+  CREATE TABLE IF NOT EXISTS schema_migrations (
+    version    VARCHAR(128) PRIMARY KEY,
+    checksum   CHAR(64)     NOT NULL,
+    applied_at TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+  );
+  ```
+- **Initial Persistence Baseline (`suppliers` and `products` in `db/migrations/0001_initial_schema.sql`):**
+  ```sql
+  CREATE TABLE IF NOT EXISTS suppliers (
+    supplier_id   VARCHAR(64)  PRIMARY KEY,
+    supplier_code VARCHAR(64)  NOT NULL UNIQUE,
+    name          VARCHAR(160) NOT NULL,
+    status        VARCHAR(24)  NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'SUSPENDED')),
+    created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+  );
+  CREATE TABLE IF NOT EXISTS products (
+    sku          VARCHAR(64)  PRIMARY KEY,
+    name         VARCHAR(160) NOT NULL,
+    default_unit VARCHAR(32)  NOT NULL,
+    status       VARCHAR(24)  NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'DISCONTINUED')),
+    created_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+  );
+  ```
+  Both tables define stable primary keys (`supplier_id`, `sku`), unique business identifiers (`supplier_code UNIQUE`, `sku PRIMARY KEY`), status domain checks, and `TIMESTAMPTZ` `created_at` / `updated_at` audit timestamps, followed in `0001_initial_schema.sql` by `supplier_products`, `stock_snapshots`, `warehouse_receipts`, `inventory_ledger_entries`, `reconciliation_results`, and `idempotency_records`.
+### Recorded Consecutive Migration Runs, Status & Table Usability Verification (`2026-12-11`)
+Executed from a fresh empty `public` schema on local PostgreSQL 16 (`harvestledger_test`):
+```text
+# Run 1: Apply all pending numbered migrations into schema_migrations
+\$ npm run db:migrate
+{"target":"harvest_dev@localhost:5432/harvestledger_test","newlyApplied":["0001_initial_schema","0002_seed_synthetic_domain","0003_inventory_effects_and_reconciliation","0004_integrity_and_operational_indexes"],"alreadyApplied":[]}
+# Run 2: Immediate repeat run confirms idempotency (0 newly applied, 4 already applied)
+\$ npm run db:migrate
+{"target":"harvest_dev@localhost:5432/harvestledger_test","newlyApplied":[],"alreadyApplied":["0001_initial_schema","0002_seed_synthetic_domain","0003_inventory_effects_and_reconciliation","0004_integrity_and_operational_indexes"]}
+# Inspect recorded migration state
+\$ npm run db:status
+{"target":"harvest_dev@localhost:5432/harvestledger_test","appliedCount":4,"pendingCount":0,"applied":[{"version":"0001_initial_schema","appliedAt":"2026-12-11T11:53:42.766Z"},{"version":"0002_seed_synthetic_domain","appliedAt":"2026-12-11T11:53:43.057Z"},{"version":"0003_inventory_effects_and_reconciliation","appliedAt":"2026-12-11T11:53:43.179Z"},{"version":"0004_integrity_and_operational_indexes","appliedAt":"2026-12-11T11:53:43.437Z"}],"pending":[]}
+# Query schema_migrations, suppliers, and products to confirm usability
+{"ledger":[{"version":"0001_initial_schema","checksum_len":64},{"version":"0002_seed_synthetic_domain","checksum_len":64},{"version":"0003_inventory_effects_and_reconciliation","checksum_len":64},{"version":"0004_integrity_and_operational_indexes","checksum_len":64}],"suppliers":[{"supplier_id":"sup_gvp_001","supplier_code":"GVP-NORTH-01","name":"Green Valley Produce","status":"ACTIVE"},{"supplier_id":"sup_riv_003","supplier_code":"RIV-WEST-03","name":"Riverbend Orchards","status":"ACTIVE"},{"supplier_id":"sup_sun_002","supplier_code":"SUN-EAST-02","name":"Sunrise Farms Cooperative","status":"ACTIVE"}],"products":[{"sku":"sku_apple_gala_crate","name":"Gala Apples - Standard Crate","default_unit":"crates","status":"ACTIVE"},{"sku":"sku_tomato_roma_crate","name":"Roma Tomatoes - Standard Crate","default_unit":"crates","status":"ACTIVE"}]}
+```
