@@ -66,6 +66,9 @@ describe('Forward-Only SQL Migration Workflow & Initial Schema Baseline', () => 
     const insertedVersions: string[] = [];
     const executor: SqlExecutor = {
       async query(sql: string, params?: unknown[]) {
+        if (sql.includes('to_regclass')) {
+          return { rows: [{ reg: 'schema_migrations' }] };
+        }
         if (sql.includes('SELECT version, checksum FROM schema_migrations')) {
           return {
             rows: [{ version: '0001_initial_schema', checksum: recordedChecksum }],

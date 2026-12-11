@@ -189,3 +189,25 @@ $ npm run db:status
   Test Files  1 passed (1)
        Tests  5 passed (5)
   ```
+
+### Initial SQL Baseline (`db/baseline/0001_initial_baseline.sql`) & Existing-Database Compatibility
+- **Fresh Databases (`db/baseline/0001_initial_baseline.sql`):** When `schema_migrations` does not yet exist on a fresh database, `applyMigrations()` (`src/db/migrator.ts`) executes `db/baseline/0001_initial_baseline.sql` inside a single transaction--creating `schema_migrations`, `suppliers`, `products`, and all initial tables in SQL and recording `0001_initial_schema` with its canonical SHA-256 (`661f6a5b72c05f37e910fcb0adee86ba60ea450c943f4c0c3506decdf5aa58d5`)--before applying pending numbered migrations (`0002`--`0006`).
+- **Existing Databases (`db/migrations/0001_initial_schema.sql` Preserved Unchanged):** `db/migrations/0001_initial_schema.sql` remains completely unmodified so existing databases that already recorded `0001_initial_schema` pass SHA-256 verification without rewriting history and apply only pending migrations.
+- **Recorded Fresh & Existing Verification Output (`harvestledger_test`):**
+  ```text
+  # Fresh database: Run 1 initializes from 0001_initial_baseline.sql + applies 0002..0006
+  $ npm run db:migrate
+  {"target":"harvest_dev@localhost:5432/harvestledger_test","newlyApplied":["0001_initial_schema","0002_seed_synthetic_domain","0003_inventory_effects_and_reconciliation","0004_integrity_and_operational_indexes","0005_baseline_schema_verification_comments","0006_schema_migrations_ledger_baseline"],"alreadyApplied":[]}
+
+  # Fresh database: Run 2 skips all 6 migrations (newlyApplied: [])
+  $ npm run db:migrate
+  {"target":"harvest_dev@localhost:5432/harvestledger_test","newlyApplied":[],"alreadyApplied":["0001_initial_schema","0002_seed_synthetic_domain","0003_inventory_effects_and_reconciliation","0004_integrity_and_operational_indexes","0005_baseline_schema_verification_comments","0006_schema_migrations_ledger_baseline"]}
+
+  # Existing database with 0001..0005 already recorded: upgrades to 0006 without checksum mismatch
+  $ npm run db:migrate
+  {"target":"harvest_dev@localhost:5432/harvestledger_test","newlyApplied":["0006_schema_migrations_ledger_baseline"],"alreadyApplied":["0001_initial_schema","0002_seed_synthetic_domain","0003_inventory_effects_and_reconciliation","0004_integrity_and_operational_indexes","0005_baseline_schema_verification_comments"]}
+
+  # Final migration status
+  $ npm run db:status
+  {"target":"harvest_dev@localhost:5432/harvestledger_test","appliedCount":6,"pendingCount":0,"applied":[{"version":"0001_initial_schema","appliedAt":"2026-12-11T14:55:45.806Z"},{"version":"0002_seed_synthetic_domain","appliedAt":"2026-12-11T14:55:46.102Z"},{"version":"0003_inventory_effects_and_reconciliation","appliedAt":"2026-12-11T14:55:46.144Z"},{"version":"0004_integrity_and_operational_indexes","appliedAt":"2026-12-11T14:55:46.187Z"},{"version":"0005_baseline_schema_verification_comments","appliedAt":"2026-12-11T14:55:46.285Z"},{"version":"0006_schema_migrations_ledger_baseline","appliedAt":"2026-12-11T14:55:46.294Z"}],"pending":[]}
+  ```
