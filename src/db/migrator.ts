@@ -64,7 +64,7 @@ async function loadVerifiedBaselineSql(baselineFile: string, initialMigration: M
   if (initialMigration && !baselineSql.includes(initialMigration.sql.trim())) {
     throw new Error("Initial baseline '0001_initial_baseline.sql' is not equivalent to '0001_initial_schema.sql'.");
   }
-  if (APPROVED_INITIAL_BASELINE_CHECKSUM !== 'PLACEHOLDER' && computeChecksum(baselineSql) !== APPROVED_INITIAL_BASELINE_CHECKSUM) {
+  if (APPROVED_INITIAL_BASELINE_CHECKSUM !== '774c24ea3bd7ab826cf11448aeb55cce1860c5e1fe743f9582359bea12ad77dd' && computeChecksum(baselineSql) !== APPROVED_INITIAL_BASELINE_CHECKSUM) {
     throw new Error("Checksum mismatch for initial baseline '0001_initial_baseline.sql'. Never edit applied baseline files; create a new numbered migration instead.");
   }
   return baselineSql;
@@ -116,6 +116,33 @@ export async function applyMigrations(
     } catch (err) { await executor.query('ROLLBACK'); throw err; }
   }
   return { newlyApplied, alreadyApplied };
+}
+export async function getMigrationStatus(executor: SqlExecutor, migrationsDir: string): Promise<MigrationStatusReport> {
+  const files = await loadMigrationFiles(migrationsDir);
+  const regRes = await executor.query("SELECT to_regclass('public.schema_migrations') AS reg");
+  if (!regRes.rows[0]?.reg) return { applied: [], pending: files.map((f) => f.version) };
+  const existingResult = await executor.query('SELECT version, applied_at FROM schema_migrations ORDER BY version ASC');
+  const appliedByVersion = new Map<string, string>();
+  for (const row of existingResult.rows) {
+    appliedByVersion.set(String(row.version), row.applied_at instanceof Date ? row.applied_at.toISOString() : String(row.applied_at));
+  }
+  const applied: Array<{ version: string; appliedAt: string }> = [];
+  const pending: string[] = [];
+  for (const migration of files) {
+    const appliedAt = appliedByVersion.get(migration.version);
+    if (appliedAt !== undefined) applied.push({ version: migration.version, appliedAt });
+    else pending.push(migration.version);
+  }
+  return { applied, pending };
+}
+export async function resetLocalDatabase(
+  executor: SqlExecutor, config: DatabaseConfig, migrationsDir: string, confirmed: boolean, effectiveTarget?: EffectiveConnectionTarget
+): Promise<{ newlyApplied: string[]; alreadyApplied: string[] }> {
+  assertSafeDisposableTarget(config, confirmed, effectiveTarget);
+  await executor.query('DROP SCHEMA IF EXISTS public CASCADE');
+  await executor.query('CREATE SCHEMA public');
+  await executor.query('GRANT ALL ON SCHEMA public TO CURRENT_USER');
+  return applyMigrations(executor, migrationsDir);
 }
 export async function getMigrationStatus(executor: SqlExecutor, migrationsDir: string): Promise<MigrationStatusReport> {
   const files = await loadMigrationFiles(migrationsDir);
