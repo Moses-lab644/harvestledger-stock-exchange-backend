@@ -1,4 +1,4 @@
-﻿# Versioned Health & Discovery API Contract (`/api/v1`)
+# Versioned Health & Discovery API Contract (`/api/v1`)
 ## 1. Why the `/api/v1` Versioned Prefix Is Used
 HarvestLedger scopes its operational and integration endpoints under `/api/v1` to establish an explicit, durable contract boundary:
 - **Safe Contract Evolution:** Upstream supplier ERPs and warehouse dock systems integrate against fixed request/response schemas. Versioning under `/api/v1` allows HarvestLedger to introduce breaking field or workflow changes in a future `/api/v2` namespace without disrupting active v1 integrations.
