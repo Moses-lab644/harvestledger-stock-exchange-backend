@@ -258,7 +258,7 @@ describe('PostgreSQL Connection Config, Pool Lifecycle & Readiness Probe', () =>
     const handle = await startServer({
       env: {
         NODE_ENV: 'test',
-        PORT: '0',
+        PORT: '39871',
         HOST: '127.0.0.1',
         DATABASE_URL: 'postgresql://harvest_dev:secret@localhost:5432/harvestledger_dev',
       },
