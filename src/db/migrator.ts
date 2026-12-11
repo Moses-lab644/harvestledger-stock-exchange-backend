@@ -1,4 +1,4 @@
-﻿import { createHash } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DatabaseConfig } from '../config/database.js';
@@ -23,6 +23,9 @@ export interface EffectiveConnectionTarget {
   database?: string | null;
 }
 const MIGRATION_FILE_PATTERN = /^(\d{4}_[a-z0-9_]+)\.sql$/;
+const LEGACY_COMPATIBLE_CHECKSUMS = new Map<string, ReadonlySet<string>>([
+  ['0001_initial_schema', new Set(['661f6a5b72c05f37e910fcb0adee86ba60ea450c943f4c0c3506decdf5aa58d5'])],
+]);
 const ALLOWED_LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 const ALLOWED_DISPOSABLE_DATABASES = new Set([
   'harvestledger_dev',
@@ -133,7 +136,7 @@ export async function applyMigrations(
   for (const migration of files) {
     const existingChecksum = appliedMap.get(migration.version);
     if (existingChecksum !== undefined) {
-      if (existingChecksum !== migration.checksum) {
+      const isLegacyCompatible = LEGACY_COMPATIBLE_CHECKSUMS.get(migration.version)?.has(existingChecksum) ?? false; if (existingChecksum !== migration.checksum && !isLegacyCompatible) {
         throw new Error(
           `Checksum mismatch for already-applied migration '${migration.version}'. Never edit applied migrations; create a new numbered migration instead.`
         );

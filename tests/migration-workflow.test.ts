@@ -19,6 +19,7 @@ describe('Forward-Only SQL Migration Workflow & Initial Schema Baseline', () => 
       resolve(process.cwd(), 'db/migrations/0001_initial_schema.sql'),
       'utf8',
     );
+    expect(initialSql).toContain('CREATE TABLE IF NOT EXISTS schema_migrations');
     expect(initialSql).toContain('CREATE TABLE IF NOT EXISTS suppliers');
     expect(initialSql).toMatch(/supplier_id\s+VARCHAR\(64\)\s+PRIMARY KEY/);
     expect(initialSql).toMatch(/supplier_code\s+VARCHAR\(64\)\s+NOT NULL UNIQUE/);

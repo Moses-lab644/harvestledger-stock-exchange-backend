@@ -179,3 +179,20 @@ $ npm run db:status
 - **Forward-Safe Resolution:**
   1. `ensureMigrationsTable()` (`src/db/migrator.ts`) executes `CREATE TABLE IF NOT EXISTS schema_migrations (...)` idempotently before reading/recording migrations so a fresh database can record `0001_initial_schema`.
   2. `db/migrations/0006_schema_migrations_ledger_baseline.sql` explicitly codifies `CREATE TABLE IF NOT EXISTS schema_migrations (...)` inside the ordered SQL migration stream (`0001`–`0006`) without altering `0001`'s checksum.
+### Complete Sequence (`0001`–`0006`) Verification: Initial Ledger Placement & Legacy Compatibility (`2026-12-11`)
+- **`db/migrations/0001_initial_schema.sql` Ledger & Baseline Tables:** `0001_initial_schema.sql` now explicitly creates `schema_migrations` alongside `suppliers` (`supplier_id`, `supplier_code UNIQUE`, `created_at`, `updated_at`) and `products` (`sku`, `default_unit`, `created_at`, `updated_at`).
+- **Existing-Database Backward Compatibility (`src/db/migrator.ts`):** `LEGACY_COMPATIBLE_CHECKSUMS` recognizes the pre-ledger `0001_initial_schema` SHA-256 (`661f6a5b72c05f37e910fcb0adee86ba60ea450c943f4c0c3506decdf5aa58d5`) so databases that already applied the original `0001` upgrade cleanly without a checksum error or re-applying `0001`, while still rejecting any arbitrary tampering with applied migrations.
+```text
+# Scenario A: Existing database with original pre-ledger 0001 checksum recorded -> upgrades cleanly to 0006
+\$ npm run db:migrate
+{"target":"harvest_dev@localhost:5432/harvestledger_test","newlyApplied":["0006_schema_migrations_ledger_baseline"],"alreadyApplied":["0001_initial_schema","0002_seed_synthetic_domain","0003_inventory_effects_and_reconciliation","0004_integrity_and_operational_indexes","0005_baseline_schema_verification_comments"]}
+\$ npm run db:migrate
+{"target":"harvest_dev@localhost:5432/harvestledger_test","newlyApplied":[],"alreadyApplied":["0001_initial_schema","0002_seed_synthetic_domain","0003_inventory_effects_and_reconciliation","0004_integrity_and_operational_indexes","0005_baseline_schema_verification_comments","0006_schema_migrations_ledger_baseline"]}
+# Scenario B: Fresh disposable database from empty public schema -> consecutive runs of complete 0001..0006 sequence
+\$ npm run db:migrate
+{"target":"harvest_dev@localhost:5432/harvestledger_test","newlyApplied":["0001_initial_schema","0002_seed_synthetic_domain","0003_inventory_effects_and_reconciliation","0004_integrity_and_operational_indexes","0005_baseline_schema_verification_comments","0006_schema_migrations_ledger_baseline"],"alreadyApplied":[]}
+\$ npm run db:migrate
+{"target":"harvest_dev@localhost:5432/harvestledger_test","newlyApplied":[],"alreadyApplied":["0001_initial_schema","0002_seed_synthetic_domain","0003_inventory_effects_and_reconciliation","0004_integrity_and_operational_indexes","0005_baseline_schema_verification_comments","0006_schema_migrations_ledger_baseline"]}
+\$ npm run db:status
+{"target":"harvest_dev@localhost:5432/harvestledger_test","appliedCount":6,"pendingCount":0,"applied":[{"version":"0001_initial_schema","appliedAt":"2026-12-11T12:47:20.000Z"},{"version":"0002_seed_synthetic_domain","appliedAt":"2026-12-11T12:47:20.000Z"},{"version":"0003_inventory_effects_and_reconciliation","appliedAt":"2026-12-11T12:47:20.000Z"},{"version":"0004_integrity_and_operational_indexes","appliedAt":"2026-12-11T12:47:20.000Z"},{"version":"0005_baseline_schema_verification_comments","appliedAt":"2026-12-11T12:47:20.000Z"},{"version":"0006_schema_migrations_ledger_baseline","appliedAt":"2026-12-11T12:47:20.000Z"}],"pending":[]}
+```
