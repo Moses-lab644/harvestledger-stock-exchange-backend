@@ -74,3 +74,37 @@ Executed against dedicated disposable test database `harvestledger_test` on Post
       ✓ backfills truthful source_message_id per receipt when upgrading pre-0003 ledger rows
     Test Files  12 passed (12)
          Tests  56 passed (56)
+---
+## 6. Fresh Local Database Setup, Forward-Only Audit-Trail Decision & Sprint 2 Verification
+### Creating a Fresh Local Database
+1. Create the local role and database in `psql` as a PostgreSQL superuser:
+   ```sql
+   CREATE USER harvest_dev WITH PASSWORD 'change-me-local-only';
+   CREATE DATABASE harvestledger_dev OWNER harvest_dev;
+   ```
+2. Copy `.env.example` to `.env` locally (never commit `.env`) and set `DATABASE_URL`:
+   ```env
+   PORT=3000
+   HOST=0.0.0.0
+   DATABASE_URL=postgresql://harvest_dev:change-me-local-only@localhost:5432/harvestledger_dev
+   PGSSLMODE=disable
+   ```
+3. Apply all pending migrations and verify state:
+   ```bash
+   npm run db:status
+   npm run db:migrate
+   npm run db:status
+   ```
+### Why Forward-Only Migrations Are Used Instead of Editing Applied Migrations
+- **Deterministic Environment Convergence:** Every developer laptop, CI runner, and staging/production database replays the exact same sequence of numbered `.sql` files (`0001_initial_schema.sql`, `0002_...`, etc.). If an already-applied file were edited in place, environments that had already executed `0001` would silently diverge from fresh environments.
+- **Cryptographic Tamper Detection (`schema_migrations`):** The runner records a SHA-256 checksum of every applied SQL file in `schema_migrations` and immediately aborts if an applied migration file is modified on disk.
+- **Preserving an Operational Audit Trail:** When a schema constraint or index must be refined after deployment, authoring a new forward migration (for example, `0004_integrity_and_operational_indexes.sql` tightening `uq_receipts_source_msg` and non-blank checks after `0001_initial_schema.sql`) preserves an append-only, timestamped audit record in `schema_migrations` showing exactly when each structural state existed and why it evolved.
+### Recorded Live Migration & Ledger Verification (`Sprint Month 3-2`, `2026-12-11`)
+```text
+\$ npm run db:reset -- --confirm-local-reset
+{"target":"harvest_dev@localhost:5432/harvestledger_test","reset":true,"newlyApplied":["0001_initial_schema","0002_seed_synthetic_domain","0003_inventory_effects_and_reconciliation","0004_integrity_and_operational_indexes"]}
+\$ npm run db:status
+{"target":"harvest_dev@localhost:5432/harvestledger_test","appliedCount":4,"pendingCount":0,"applied":[{"version":"0001_initial_schema","appliedAt":"2026-12-11T11:43:08.771Z"},{"version":"0002_seed_synthetic_domain","appliedAt":"2026-12-11T11:43:08.988Z"},{"version":"0003_inventory_effects_and_reconciliation","appliedAt":"2026-12-11T11:43:09.017Z"},{"version":"0004_integrity_and_operational_indexes","appliedAt":"2026-12-11T11:43:09.053Z"}],"pending":[]}
+\$ npm run db:migrate
+{"target":"harvest_dev@localhost:5432/harvestledger_test","newlyApplied":[],"alreadyApplied":["0001_initial_schema","0002_seed_synthetic_domain","0003_inventory_effects_and_reconciliation","0004_integrity_and_operational_indexes"]}
+```
