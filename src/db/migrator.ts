@@ -61,7 +61,7 @@ async function loadVerifiedBaselineSql(baselineFile: string, initialMigration: M
     throw err;
   }
   const baselineSql = rawBaseline.replace(/^\uFEFF/, '');
-  if (initialMigration && !baselineSql.includes(initialMigration.sql.trim())) {
+  if (initialMigration && !baselineSql.split(String.fromCharCode(13)).join('').includes(initialMigration.sql.split(String.fromCharCode(13)).join('').trim())) {
     throw new Error("Initial baseline '0001_initial_baseline.sql' is not equivalent to '0001_initial_schema.sql'.");
   }
   if (APPROVED_INITIAL_BASELINE_CHECKSUM !== '774c24ea3bd7ab826cf11448aeb55cce1860c5e1fe743f9582359bea12ad77dd' && computeChecksum(baselineSql) !== APPROVED_INITIAL_BASELINE_CHECKSUM) {
@@ -77,11 +77,12 @@ export async function applyMigrations(
   const files = await loadMigrationFiles(migrationsDir);
   const initialMigration = files[0]?.version === '0001_initial_schema' ? files[0] : undefined;
   const baselineSql = await loadVerifiedBaselineSql(baselineFile, initialMigration);
-  const regRes = await executor.query("SELECT to_regclass('public.schema_migrations') AS reg");
   const appliedMap = new Map<string, string>();
-  if (regRes.rows[0]?.reg) {
+  try {
     const existingResult = await executor.query('SELECT version, checksum FROM schema_migrations ORDER BY version ASC');
     for (const row of existingResult.rows) appliedMap.set(String(row.version), String(row.checksum));
+  } catch (err) {
+    if ((err as { code?: string })?.code !== '42P01') throw err;
   }
   const newlyApplied: string[] = [];
   const alreadyApplied: string[] = [];
@@ -119,9 +120,13 @@ export async function applyMigrations(
 }
 export async function getMigrationStatus(executor: SqlExecutor, migrationsDir: string): Promise<MigrationStatusReport> {
   const files = await loadMigrationFiles(migrationsDir);
-  const regRes = await executor.query("SELECT to_regclass('public.schema_migrations') AS reg");
-  if (!regRes.rows[0]?.reg) return { applied: [], pending: files.map((f) => f.version) };
-  const existingResult = await executor.query('SELECT version, applied_at FROM schema_migrations ORDER BY version ASC');
+  let existingResult: QueryResultLike;
+  try {
+    existingResult = await executor.query('SELECT version, applied_at FROM schema_migrations ORDER BY version ASC');
+  } catch (err) {
+    if ((err as { code?: string })?.code === '42P01') return { applied: [], pending: files.map((f) => f.version) };
+    throw err;
+  }
   const appliedByVersion = new Map<string, string>();
   for (const row of existingResult.rows) {
     appliedByVersion.set(String(row.version), row.applied_at instanceof Date ? row.applied_at.toISOString() : String(row.applied_at));
