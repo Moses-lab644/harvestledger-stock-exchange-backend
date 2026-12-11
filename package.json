@@ -15,7 +15,8 @@
     "db:status": "tsx src/db/migrate.ts status",
     "db:reset": "tsx src/db/migrate.ts reset",
     "db:verify-seed": "tsx -e \"import('./src/db/seed-verification.js').then(m => m.runSeedVerificationCli())\"",
-    "db:seed": "tsx src/db/seed.ts"
+    "db:seed": "tsx src/db/seed.ts",
+    "db:bootstrap-verify": "tsx src/db/bootstrap-verify.ts"
   },
   "engines": {
     "node": ">=20.12"
