@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import type { DatabaseConfig } from '../config/database.js';
 export interface QueryResultLike {
   rows: Record<string, unknown>[];
@@ -117,9 +117,40 @@ export async function ensureMigrationsTable(executor: SqlExecutor): Promise<void
 }
 export async function applyMigrations(
   executor: SqlExecutor,
-  migrationsDir: string
+  migrationsDir: string,
+  baselineFile: string = resolve(dirname(migrationsDir), 'baseline/0001_initial_baseline.sql')
 ): Promise<{ newlyApplied: string[]; alreadyApplied: string[] }> {
   const files = await loadMigrationFiles(migrationsDir);
+  const ledgerCheck = await executor.query(
+    "SELECT to_regclass('public.schema_migrations') AS reg"
+  );
+  const ledgerExisted = Boolean(ledgerCheck.rows[0]?.reg);
+  if (!ledgerExisted && files[0]?.version === '0001_initial_schema') {
+    try {
+      const baselineSql = (await readFile(baselineFile, 'utf8')).replace(/^\uFEFF/, '');
+      await executor.query('BEGIN');
+      try {
+        await executor.query(baselineSql);
+        await executor.query(
+          'INSERT INTO schema_migrations (version, checksum) VALUES ($1, $2)',
+          [files[0].version, files[0].checksum]
+        );
+        await executor.query('COMMIT');
+        const rest = await applyMigrations(executor, migrationsDir, baselineFile);
+        return {
+          newlyApplied: [files[0].version, ...rest.newlyApplied],
+          alreadyApplied: rest.alreadyApplied,
+        };
+      } catch (err) {
+        await executor.query('ROLLBACK');
+        throw err;
+      }
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+        throw err;
+      }
+    }
+  }
   await ensureMigrationsTable(executor);
   const existingResult = await executor.query(
     'SELECT version, checksum FROM schema_migrations ORDER BY version ASC'
