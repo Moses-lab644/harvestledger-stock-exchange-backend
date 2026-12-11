@@ -1,4 +1,4 @@
-import { resolve } from 'node:path';
+﻿import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from 'pg';
 import {
@@ -31,7 +31,7 @@ export async function runMigrationCli(
   if (env === process.env) {
     const envFailure = loadEnvFileIfPresent();
     if (envFailure) {
-      throw new Error(envFailure.reason);
+      throw new Error(JSON.stringify(envFailure));
     }
   }
   const config = loadPostgresConnectionConfig(env);
