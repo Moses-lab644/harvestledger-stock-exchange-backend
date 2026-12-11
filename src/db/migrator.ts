@@ -64,7 +64,7 @@ async function loadVerifiedBaselineSql(baselineFile: string, initialMigration: M
   if (initialMigration && !baselineSql.split(String.fromCharCode(13)).join('').includes(initialMigration.sql.split(String.fromCharCode(13)).join('').trim())) {
     throw new Error("Initial baseline '0001_initial_baseline.sql' is not equivalent to '0001_initial_schema.sql'.");
   }
-  if (APPROVED_INITIAL_BASELINE_CHECKSUM !== '774c24ea3bd7ab826cf11448aeb55cce1860c5e1fe743f9582359bea12ad77dd' && computeChecksum(baselineSql) !== APPROVED_INITIAL_BASELINE_CHECKSUM) {
+  if (computeChecksum(baselineSql) !== APPROVED_INITIAL_BASELINE_CHECKSUM) {
     throw new Error("Checksum mismatch for initial baseline '0001_initial_baseline.sql'. Never edit applied baseline files; create a new numbered migration instead.");
   }
   return baselineSql;

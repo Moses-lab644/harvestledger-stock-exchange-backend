@@ -101,6 +101,44 @@ describe('Forward-Only SQL Migration Workflow & Initial Schema Baseline', () => 
       rmSync(tempDir, { recursive: true, force: true });
     }
   });
+  it('rejects a modified baseline containing the original 0001 text before executing any SQL on a fresh database', async () => {
+    const origBaseline = readFileSync(
+      resolve(process.cwd(), 'db/baseline/0001_initial_baseline.sql'),
+      'utf8',
+    );
+    const executedSql: string[] = [];
+    const freshExecutor: SqlExecutor = {
+      async query(sql: string) {
+        executedSql.push(sql);
+        if (sql.includes('FROM schema_migrations')) {
+          const err = Object.assign(new Error('relation "schema_migrations" does not exist'), { code: '42P01' });
+          throw err;
+        }
+        return { rows: [] };
+      },
+    };
+
+    const tempDir = mkdtempSync(join(tmpdir(), 'hl-baseline-drift-'));
+    try {
+      const driftedBaselinePath = join(tempDir, '0001_initial_baseline.sql');
+      writeFileSync(
+        driftedBaselinePath,
+        `${origBaseline}\nCREATE TABLE unexpected_drift (id INT);\n`,
+        'utf8',
+      );
+      await expect(
+        applyMigrations(
+          freshExecutor,
+          resolve(process.cwd(), 'db/migrations'),
+          driftedBaselinePath,
+        ),
+      ).rejects.toThrow(/Checksum mismatch for initial baseline '0001_initial_baseline\.sql'/);
+      expect(executedSql).toEqual([]);
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
   it('rejects remote hosts, non-test databases, and missing TEST_DB_RESET=true before destructive schema reset', () => {
     const remoteCfg = loadDatabaseConfig({
       DATABASE_URL: 'postgresql://harvest_dev:secret@db.internal:5432/harvestledger_test',
