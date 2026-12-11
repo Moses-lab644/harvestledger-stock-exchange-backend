@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Client } from 'pg';
+import { loadDatabaseConfig } from '../src/config/database.js';
 import { runMigrationCli } from '../src/db/migrate.js';
 import {
   applyMigrations,
@@ -11,6 +12,7 @@ import {
   loadMigrationFiles,
   SqlExecutor,
 } from '../src/db/migrator.js';
+import { assertSafeTestResetTarget } from '../src/db/seed-verification.js';
 describe('Forward-Only SQL Migration Workflow & Initial Schema Baseline', () => {
   it('orders forward-only SQL migrations sequentially from 0001_initial_schema through 0006', async () => {
     const migrations = await loadMigrationFiles(resolve(process.cwd(), 'db/migrations'));
@@ -42,22 +44,42 @@ describe('Forward-Only SQL Migration Workflow & Initial Schema Baseline', () => 
     expect(initialSql).toMatch(/default_unit\s+VARCHAR\(32\)\s+NOT NULL/);
     expect(ledgerSql).toContain('CREATE TABLE IF NOT EXISTS schema_migrations');
   });
-  it('strictly rejects any edit to an already-applied migration without compatibility exceptions', async () => {
+  it('strictly rejects any edit to an already-applied migration and preserves existing 0001 history on upgrade', async () => {
     const initialSql = readFileSync(
       resolve(process.cwd(), 'db/migrations/0001_initial_schema.sql'),
       'utf8',
     );
     const recordedChecksum = computeChecksum(initialSql);
+    expect(recordedChecksum).toBe(
+      '661f6a5b72c05f37e910fcb0adee86ba60ea450c943f4c0c3506decdf5aa58d5',
+    );
+    const insertedVersions: string[] = [];
     const executor: SqlExecutor = {
-      async query(sql: string) {
+      async query(sql: string, params?: unknown[]) {
         if (sql.includes('SELECT version, checksum FROM schema_migrations')) {
           return {
             rows: [{ version: '0001_initial_schema', checksum: recordedChecksum }],
           };
         }
+        if (sql.startsWith('INSERT INTO schema_migrations') && params) {
+          insertedVersions.push(String(params[0]));
+        }
         return { rows: [] };
       },
     };
+    const upgradeResult = await applyMigrations(
+      executor,
+      resolve(process.cwd(), 'db/migrations'),
+    );
+    expect(upgradeResult.alreadyApplied).toEqual(['0001_initial_schema']);
+    expect(upgradeResult.newlyApplied).toEqual([
+      '0002_seed_synthetic_domain',
+      '0003_inventory_effects_and_reconciliation',
+      '0004_integrity_and_operational_indexes',
+      '0005_baseline_schema_verification_comments',
+      '0006_schema_migrations_ledger_baseline',
+    ]);
+    expect(insertedVersions).not.toContain('0001_initial_schema');
     const tempDir = mkdtempSync(join(tmpdir(), 'hl-mig-strict-'));
     try {
       const tamperedSql = `${initialSql}\n-- unauthorized edit\n`;
@@ -69,14 +91,34 @@ describe('Forward-Only SQL Migration Workflow & Initial Schema Baseline', () => 
       rmSync(tempDir, { recursive: true, force: true });
     }
   });
+  it('rejects remote hosts, non-test databases, and missing TEST_DB_RESET=true before destructive schema reset', () => {
+    const remoteCfg = loadDatabaseConfig({
+      DATABASE_URL: 'postgresql://harvest_dev:secret@db.internal:5432/harvestledger_test',
+    });
+    expect(() =>
+      assertSafeTestResetTarget(remoteCfg, { TEST_DB_RESET: 'true' }),
+    ).toThrow(/non-local host/i);
+    const nonTestDbCfg = loadDatabaseConfig({
+      DATABASE_URL: 'postgresql://harvest_dev:secret@localhost:5432/harvestledger_dev',
+    });
+    expect(() =>
+      assertSafeTestResetTarget(nonTestDbCfg, { TEST_DB_RESET: 'true' }),
+    ).toThrow(/harvestledger_test/i);
+    const testDbCfg = loadDatabaseConfig({
+      DATABASE_URL: 'postgresql://harvest_dev:secret@localhost:5432/harvestledger_test',
+    });
+    expect(() => assertSafeTestResetTarget(testDbCfg, {})).toThrow(/TEST_DB_RESET=true/i);
+  });
   const canRunLivePg =
     Boolean(process.env.DATABASE_URL?.trim()) && process.env.TEST_DB_RESET === 'true';
   it.skipIf(!canRunLivePg)(
-    'executes two consecutive migration runs against a fresh PostgreSQL database and leaves ledger, suppliers, and products usable',
+    'executes two consecutive migration runs against a guarded disposable PostgreSQL test database and leaves ledger, suppliers, and products usable',
     async () => {
-      const dbUrl = process.env.DATABASE_URL!;
+      const config = loadDatabaseConfig(process.env);
       const migrationsDir = resolve(process.cwd(), 'db/migrations');
-      const client = new Client({ connectionString: dbUrl });
+      const client = new Client({ connectionString: config.connectionString });
+      const effectiveTarget = { host: client.host, database: client.database };
+      assertSafeTestResetTarget(config, process.env, effectiveTarget);
       await client.connect();
       try {
         await client.query('DROP SCHEMA IF EXISTS public CASCADE');
@@ -85,12 +127,10 @@ describe('Forward-Only SQL Migration Workflow & Initial Schema Baseline', () => 
       } finally {
         await client.end();
       }
-      // Run 1: applies all 6 forward-only migrations
-      await runMigrationCli('up', { DATABASE_URL: dbUrl }, migrationsDir);
-      // Run 2: repeat run applies nothing new
-      await runMigrationCli('up', { DATABASE_URL: dbUrl }, migrationsDir);
-      await runMigrationCli('status', { DATABASE_URL: dbUrl }, migrationsDir);
-      const verifyClient = new Client({ connectionString: dbUrl });
+      await runMigrationCli('up', { DATABASE_URL: config.connectionString }, migrationsDir);
+      await runMigrationCli('up', { DATABASE_URL: config.connectionString }, migrationsDir);
+      await runMigrationCli('status', { DATABASE_URL: config.connectionString }, migrationsDir);
+      const verifyClient = new Client({ connectionString: config.connectionString });
       await verifyClient.connect();
       try {
         const status = await getMigrationStatus(verifyClient, migrationsDir);
