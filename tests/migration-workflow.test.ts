@@ -23,6 +23,7 @@ describe('Forward-Only SQL Migration Workflow & Initial Schema Baseline', () => 
       '0004_integrity_and_operational_indexes',
       '0005_baseline_schema_verification_comments',
       '0006_schema_migrations_ledger_baseline',
+      '0007_warehouses_and_traceable_references',
     ]);
   });
   it('defines suppliers and products in 0001_initial_schema.sql and schema_migrations in 0006 + runner', () => {
@@ -182,7 +183,7 @@ describe('Forward-Only SQL Migration Workflow & Initial Schema Baseline', () => 
       await verifyClient.connect();
       try {
         const status = await getMigrationStatus(verifyClient, migrationsDir);
-        expect(status.applied).toHaveLength(6);
+        expect(status.applied).toHaveLength(7);
         expect(status.pending).toEqual([]);
         expect(status.applied[0]?.version).toBe('0001_initial_schema');
         const suppliers = await verifyClient.query(
