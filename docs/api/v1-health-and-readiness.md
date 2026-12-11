@@ -8,7 +8,7 @@ HarvestLedger scopes its operational and integration endpoints under `/api/v1` t
 HarvestLedger explicitly distinguishes **liveness** from **readiness** across all three runtime states so operators, load balancers, and upstream partners can distinguish a verified PostgreSQL connection, an unconfigured test harness, and an unreachable database:
 | State / Concept | Question Answered | HTTP Status & Top-Level `status` | `liveness` & `readiness` Contract |
 | :--- | :--- | :--- | :--- |
-| **Liveness (`GET /health` & `GET /api/v1/health`)** | Is the Fastify HTTP process alive and able to handle incoming requests? | `200` on `/health`; `liveness.status: "alive"` on `/api/v1/health` | Remains `"alive"` whenever the Fastify HTTP server is running—even when PostgreSQL is unreachable (`503` readiness). |
+| **Liveness (`GET /health` & `GET /api/v1/health`)** | Is the Fastify HTTP process alive and able to handle incoming requests? | `200` on `/health`; `liveness.status: "alive"` on `/api/v1/health` | Remains `"alive"` whenever the Fastify HTTP server is running--even when PostgreSQL is unreachable (`503` readiness). |
 | **1. Ready (PostgreSQL Verified)** | Can the service reach its configured PostgreSQL dependency (`SELECT 1 AS ok`)? | `200 OK` (`status: "ok"`) | `readiness: { status: "ready", httpReady: true, databaseChecked: true, reason: "PostgreSQL connectivity verified" }` |
 | **2. Unconfigured Database (Isolated HTTP Harness)** | Is the HTTP layer running without database settings (e.g., isolated unit tests)? | `200 OK` (`status: "ok"`) | `readiness: { status: "http_ready_only", httpReady: true, databaseChecked: false, reason: "PostgreSQL readiness probe is not implemented yet; process is ready for HTTP contract requests only." }` |
 | **3. Not Ready (PostgreSQL Unreachable / Failed Check)** | Is the process alive while its PostgreSQL dependency is unreachable or failing TLS/query checks? | `503 Service Unavailable` (`status: "not_ready"`) | `liveness: { status: "alive" }`, `readiness: { status: "not_ready", httpReady: true, databaseChecked: true, reason: "Persistence dependency is currently unreachable" }` |
@@ -16,7 +16,7 @@ HarvestLedger explicitly distinguishes **liveness** from **readiness** across al
 ## 3. Endpoints, Schemas & Status Codes
 ### 3.1 `GET /api/v1/health`
 - **Request Headers (`v1CorrelationHeadersSchema`):** Optional `x-request-id` (`1..128` non-whitespace characters, pattern `^\S+$`). When omitted, Fastify generates a UUID v4 correlation identifier.
-- **`200 OK` Response — PostgreSQL Reachable (`v1HealthResponseSchema`):**
+- **`200 OK` Response -- PostgreSQL Reachable (`v1HealthResponseSchema`):**
   ```json
   {
     "status": "ok",
@@ -33,8 +33,8 @@ HarvestLedger explicitly distinguishes **liveness** from **readiness** across al
     "timestamp": "2026-12-10T20:45:00.000Z"
   }
   ```
-- **`200 OK` Response — Unconfigured Database Harness (`v1HealthResponseSchema`):** Returns `"status": "http_ready_only"` and `"databaseChecked": false` when `buildApp()` has no database settings or injected pool.
-- **`503 Service Unavailable` Response — PostgreSQL Unreachable (`v1HealthNotReadyResponseSchema`):**
+- **`200 OK` Response -- Unconfigured Database Harness (`v1HealthResponseSchema`):** Returns `"status": "http_ready_only"` and `"databaseChecked": false` when `buildApp()` has no database settings or injected pool.
+- **`503 Service Unavailable` Response -- PostgreSQL Unreachable (`v1HealthNotReadyResponseSchema`):**
   ```json
   {
     "status": "not_ready",
