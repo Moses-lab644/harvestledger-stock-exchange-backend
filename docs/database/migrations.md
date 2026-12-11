@@ -101,11 +101,11 @@ Executed against dedicated disposable test database `harvestledger_test` on Post
 - **Preserving an Operational Audit Trail:** When a schema constraint or index must be refined after deployment, authoring a new forward migration (for example, `0004_integrity_and_operational_indexes.sql` tightening `uq_receipts_source_msg` and non-blank checks after `0001_initial_schema.sql`) preserves an append-only, timestamped audit record in `schema_migrations` showing exactly when each structural state existed and why it evolved.
 ### Recorded Live Migration & Ledger Verification (`Sprint Month 3-2`, `2026-12-11`)
 ```text
-\$ npm run db:reset -- --confirm-local-reset
+$ npm run db:reset -- --confirm-local-reset
 {"target":"harvest_dev@localhost:5432/harvestledger_test","reset":true,"newlyApplied":["0001_initial_schema","0002_seed_synthetic_domain","0003_inventory_effects_and_reconciliation","0004_integrity_and_operational_indexes"]}
-\$ npm run db:status
+$ npm run db:status
 {"target":"harvest_dev@localhost:5432/harvestledger_test","appliedCount":4,"pendingCount":0,"applied":[{"version":"0001_initial_schema","appliedAt":"2026-12-11T11:43:08.771Z"},{"version":"0002_seed_synthetic_domain","appliedAt":"2026-12-11T11:43:08.988Z"},{"version":"0003_inventory_effects_and_reconciliation","appliedAt":"2026-12-11T11:43:09.017Z"},{"version":"0004_integrity_and_operational_indexes","appliedAt":"2026-12-11T11:43:09.053Z"}],"pending":[]}
-\$ npm run db:migrate
+$ npm run db:migrate
 {"target":"harvest_dev@localhost:5432/harvestledger_test","newlyApplied":[],"alreadyApplied":["0001_initial_schema","0002_seed_synthetic_domain","0003_inventory_effects_and_reconciliation","0004_integrity_and_operational_indexes"]}
 ```
 ### Initial Schema Baseline (`db/migrations/0001_initial_schema.sql`) & Ledger (`src/db/migrator.ts`)
@@ -141,13 +141,13 @@ Executed against dedicated disposable test database `harvestledger_test` on Post
 Executed from a fresh empty `public` schema on local PostgreSQL 16 (`harvestledger_test`):
 ```text
 # Run 1: Apply all pending numbered migrations into schema_migrations
-\$ npm run db:migrate
+$ npm run db:migrate
 {"target":"harvest_dev@localhost:5432/harvestledger_test","newlyApplied":["0001_initial_schema","0002_seed_synthetic_domain","0003_inventory_effects_and_reconciliation","0004_integrity_and_operational_indexes"],"alreadyApplied":[]}
 # Run 2: Immediate repeat run confirms idempotency (0 newly applied, 4 already applied)
-\$ npm run db:migrate
+$ npm run db:migrate
 {"target":"harvest_dev@localhost:5432/harvestledger_test","newlyApplied":[],"alreadyApplied":["0001_initial_schema","0002_seed_synthetic_domain","0003_inventory_effects_and_reconciliation","0004_integrity_and_operational_indexes"]}
 # Inspect recorded migration state
-\$ npm run db:status
+$ npm run db:status
 {"target":"harvest_dev@localhost:5432/harvestledger_test","appliedCount":4,"pendingCount":0,"applied":[{"version":"0001_initial_schema","appliedAt":"2026-12-11T11:53:42.766Z"},{"version":"0002_seed_synthetic_domain","appliedAt":"2026-12-11T11:53:43.057Z"},{"version":"0003_inventory_effects_and_reconciliation","appliedAt":"2026-12-11T11:53:43.179Z"},{"version":"0004_integrity_and_operational_indexes","appliedAt":"2026-12-11T11:53:43.437Z"}],"pending":[]}
 # Query schema_migrations, suppliers, and products to confirm usability
 {"ledger":[{"version":"0001_initial_schema","checksum_len":64},{"version":"0002_seed_synthetic_domain","checksum_len":64},{"version":"0003_inventory_effects_and_reconciliation","checksum_len":64},{"version":"0004_integrity_and_operational_indexes","checksum_len":64}],"suppliers":[{"supplier_id":"sup_gvp_001","supplier_code":"GVP-NORTH-01","name":"Green Valley Produce","status":"ACTIVE"},{"supplier_id":"sup_riv_003","supplier_code":"RIV-WEST-03","name":"Riverbend Orchards","status":"ACTIVE"},{"supplier_id":"sup_sun_002","supplier_code":"SUN-EAST-02","name":"Sunrise Farms Cooperative","status":"ACTIVE"}],"products":[{"sku":"sku_apple_gala_crate","name":"Gala Apples - Standard Crate","default_unit":"crates","status":"ACTIVE"},{"sku":"sku_tomato_roma_crate","name":"Roma Tomatoes - Standard Crate","default_unit":"crates","status":"ACTIVE"}]}
@@ -155,10 +155,10 @@ Executed from a fresh empty `public` schema on local PostgreSQL 16 (`harvestledg
 ### Existing-Database Repeatability Verification (Original `0001` Checksum, No Reset — `2026-12-11`)
 Executed twice consecutively against `harvestledger_test` with the restored original `0001_initial_schema.sql` already recorded in `schema_migrations` (no reset performed):
 ```text
-\$ npm run db:migrate
-{"target":"harvest_dev@localhost:5432/harvestledger_test","newlyApplied":,"alreadyApplied":["0001_initial_schema","0002_seed_synthetic_domain","0003_inventory_effects_and_reconciliation","0004_integrity_and_operational_indexes"]}
-\$ npm run db:migrate
-{"target":"harvest_dev@localhost:5432/harvestledger_test","newlyApplied":,"alreadyApplied":["0001_initial_schema","0002_seed_synthetic_domain","0003_inventory_effects_and_reconciliation","0004_integrity_and_operational_indexes"]}
-\$ npm run db:status
-{"target":"harvest_dev@localhost:5432/harvestledger_test","appliedCount":4,"pendingCount":0,"applied":[{"version":"0001_initial_schema","appliedAt":"2026-12-11T12:06:00.314Z"},{"version":"0002_seed_synthetic_domain","appliedAt":"2026-12-11T12:06:00.442Z"},{"version":"0003_inventory_effects_and_reconciliation","appliedAt":"2026-12-11T12:06:00.470Z"},{"version":"0004_integrity_and_operational_indexes","appliedAt":"2026-12-11T12:06:00.506Z"}],"pending":}
+$ npm run db:migrate
+{"target":"harvest_dev@localhost:5432/harvestledger_test","newlyApplied":[],"alreadyApplied":["0001_initial_schema","0002_seed_synthetic_domain","0003_inventory_effects_and_reconciliation","0004_integrity_and_operational_indexes"]}
+$ npm run db:migrate
+{"target":"harvest_dev@localhost:5432/harvestledger_test","newlyApplied":[],"alreadyApplied":["0001_initial_schema","0002_seed_synthetic_domain","0003_inventory_effects_and_reconciliation","0004_integrity_and_operational_indexes"]}
+$ npm run db:status
+{"target":"harvest_dev@localhost:5432/harvestledger_test","appliedCount":4,"pendingCount":0,"applied":[{"version":"0001_initial_schema","appliedAt":"2026-12-11T12:06:00.314Z"},{"version":"0002_seed_synthetic_domain","appliedAt":"2026-12-11T12:06:00.442Z"},{"version":"0003_inventory_effects_and_reconciliation","appliedAt":"2026-12-11T12:06:00.470Z"},{"version":"0004_integrity_and_operational_indexes","appliedAt":"2026-12-11T12:06:00.506Z"}],"pending":[]}
 ```
