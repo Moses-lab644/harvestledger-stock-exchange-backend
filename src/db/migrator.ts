@@ -139,7 +139,7 @@ export async function applyMigrations(
         const rest = await applyMigrations(executor, migrationsDir, baselineFile);
         return {
           newlyApplied: [files[0].version, ...rest.newlyApplied],
-          alreadyApplied: rest.alreadyApplied,
+          alreadyApplied: rest.alreadyApplied.filter((v) => v !== files[0].version),
         };
       } catch (err) {
         await executor.query('ROLLBACK');

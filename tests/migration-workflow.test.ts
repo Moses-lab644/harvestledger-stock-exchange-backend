@@ -34,10 +34,6 @@ describe('Forward-Only SQL Migration Workflow & Initial Schema Baseline', () => 
       resolve(process.cwd(), 'db/baseline/0001_initial_baseline.sql'),
       'utf8',
     );
-    const baselineSql = readFileSync(
-      resolve(process.cwd(), 'db/baseline/0001_initial_baseline.sql'),
-      'utf8',
-    );
     const ledgerSql = readFileSync(
       resolve(process.cwd(), 'db/migrations/0006_schema_migrations_ledger_baseline.sql'),
       'utf8',
