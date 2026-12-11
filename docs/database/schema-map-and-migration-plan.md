@@ -1,4 +1,4 @@
-﻿# V1 API Schema Map & Migration Plan
+# V1 API Schema Map & Migration Plan
 ## 1. Migration Execution Plan (`0001` -> `0004`)
 HarvestLedger applies forward-only SQL migrations in lexicographical order via the production CLI command `npm run db:migrate` (`tsx src/db/migrate.ts up`, backed by `src/db/migrator.ts`), recording SHA-256 checksums in `schema_migrations`:
 | Order | Migration File | Schema & Data Responsibility |

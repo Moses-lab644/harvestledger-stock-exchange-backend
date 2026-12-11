@@ -1,4 +1,4 @@
-﻿# Fastify Application Composition Structure
+# Fastify Application Composition Structure
 ## 1. Module Boundaries & Dependency Flow
 HarvestLedger separates HTTP transport, domain workflows, configuration loading, and persistence contracts into single-responsibility modules wired together at a single composition root:
 ```text

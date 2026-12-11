@@ -1,4 +1,4 @@
-﻿# API v1 Integration Contract: Stock Snapshots & Warehouse Receipts
+# API v1 Integration Contract: Stock Snapshots & Warehouse Receipts
 ## 1. Versioning & Compatibility Decision (`/api/v1`)
 - **URL Prefix:** All v1 integration endpoints live under **`/api/v1`** (`POST /api/v1/stock-snapshots`, `POST /api/v1/warehouse-receipts`).
 - **Canonical Schema Source:** Fastify-compatible JSON Schemas live in `src/contracts/v1/schemas.ts`.

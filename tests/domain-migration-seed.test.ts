@@ -1,4 +1,4 @@
-﻿import { describe, it, expect } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { resolve } from 'node:path';
 import { Client } from 'pg';
 import { loadDatabaseConfig } from '../src/config/database.js';

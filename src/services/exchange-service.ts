@@ -1,4 +1,4 @@
-﻿import {
+import {
   CreateStockSnapshotRecordInput,
   CreateWarehouseReceiptRecordInput,
   ExchangePersistenceBoundary,

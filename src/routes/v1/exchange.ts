@@ -1,4 +1,4 @@
-﻿import { FastifyInstance, FastifyPluginAsync } from 'fastify';
+import { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import {
   createStockSnapshotRouteSchema,
   createWarehouseReceiptRouteSchema,

@@ -1,4 +1,4 @@
-﻿import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll } from 'vitest';
 import { buildApp } from '../src/app.js';
 describe('HTTP Boundary, Fault Regression & Versioning Behaviour (/api/v1)', () => {
   const app = buildApp();
