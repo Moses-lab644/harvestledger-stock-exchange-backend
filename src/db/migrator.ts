@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+﻿import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import type { DatabaseConfig } from '../config/database.js';
@@ -24,10 +24,9 @@ export interface EffectiveConnectionTarget {
 }
 const MIGRATION_FILE_PATTERN = /^(\d{4}_[a-z0-9_]+)\.sql$/;
 const ALLOWED_LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
-const ALLOWED_DISPOSABLE_DATABASES = new Set([
-  'harvestledger_dev',
-  'harvestledger_test',
-]);
+const ALLOWED_DISPOSABLE_DATABASES = new Set(['harvestledger_dev', 'harvestledger_test']);
+const APPROVED_INITIAL_BASELINE_CHECKSUM =
+  '774c24ea3bd7ab826cf11448aeb55cce1860c5e1fe743f9582359bea12ad77dd';
 export function computeChecksum(sql: string): string {
   const normalized = sql.replace(/\r\n/g, '\n');
   return createHash('sha256').update(normalized, 'utf8').digest('hex');
@@ -50,12 +49,7 @@ export function assertSafeDisposableTarget(
   }
   for (const [paramKey, paramValue] of parsedUrl.searchParams.entries()) {
     const lowerKey = paramKey.toLowerCase();
-    if (
-      lowerKey === 'host' ||
-      lowerKey === 'hostaddr' ||
-      lowerKey === 'dbname' ||
-      lowerKey === 'service'
-    ) {
+    if (lowerKey === 'host' || lowerKey === 'hostaddr' || lowerKey === 'dbname' || lowerKey === 'service') {
       throw new Error(
         `Refusing to reset database: connection-string query parameter '${paramKey}=${paramValue}' overrides the effective target.`
       );
@@ -68,18 +62,13 @@ export function assertSafeDisposableTarget(
       `Refusing to reset non-local host '${effectiveHost || config.host}'. Reset is restricted to localhost (127.0.0.1 / ::1).`
     );
   }
-  if (
-    !ALLOWED_DISPOSABLE_DATABASES.has(config.database) ||
-    !ALLOWED_DISPOSABLE_DATABASES.has(effectiveDatabase)
-  ) {
+  if (!ALLOWED_DISPOSABLE_DATABASES.has(config.database) || !ALLOWED_DISPOSABLE_DATABASES.has(effectiveDatabase)) {
     throw new Error(
       `Refusing to reset database '${effectiveDatabase || config.database}'. Reset is restricted to dedicated local databases: harvestledger_dev, harvestledger_test.`
     );
   }
 }
-export async function loadMigrationFiles(
-  migrationsDir: string
-): Promise<MigrationFile[]> {
+export async function loadMigrationFiles(migrationsDir: string): Promise<MigrationFile[]> {
   const entries = await readdir(migrationsDir);
   const sqlFiles = entries.filter((name) => name.endsWith('.sql')).sort();
   const seenPrefixes = new Set<string>();
@@ -115,53 +104,75 @@ export async function ensureMigrationsTable(executor: SqlExecutor): Promise<void
     )
   `);
 }
+async function loadVerifiedBaselineSql(
+  baselineFile: string,
+  initialMigration: MigrationFile | undefined
+): Promise<string | undefined> {
+  let rawBaseline: string;
+  try {
+    rawBaseline = await readFile(baselineFile, 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+      return undefined;
+    }
+    throw err;
+  }
+  const baselineSql = rawBaseline.replace(/^\uFEFF/, '');
+  if (initialMigration && !baselineSql.includes(initialMigration.sql.trim())) {
+    throw new Error(
+      "Initial baseline '0001_initial_baseline.sql' is not equivalent to '0001_initial_schema.sql'."
+    );
+  }
+  if (APPROVED_INITIAL_BASELINE_CHECKSUM !== 'PLACEHOLDER' && computeChecksum(baselineSql) !== APPROVED_INITIAL_BASELINE_CHECKSUM) {
+    throw new Error(
+      "Checksum mismatch for initial baseline '0001_initial_baseline.sql'. Never edit applied baseline files; create a new numbered migration instead."
+    );
+  }
+  return baselineSql;
+}
 export async function applyMigrations(
   executor: SqlExecutor,
   migrationsDir: string,
   baselineFile: string = resolve(dirname(migrationsDir), 'baseline/0001_initial_baseline.sql')
 ): Promise<{ newlyApplied: string[]; alreadyApplied: string[] }> {
   const files = await loadMigrationFiles(migrationsDir);
-  const ledgerCheck = await executor.query(
-    "SELECT to_regclass('public.schema_migrations') AS reg"
-  );
-  const ledgerExisted = Boolean(ledgerCheck.rows[0]?.reg);
-  if (!ledgerExisted && files[0]?.version === '0001_initial_schema') {
-    try {
-      const baselineSql = (await readFile(baselineFile, 'utf8')).replace(/^\uFEFF/, '');
-      await executor.query('BEGIN');
-      try {
-        await executor.query(baselineSql);
-        await executor.query(
-          'INSERT INTO schema_migrations (version, checksum) VALUES ($1, $2)',
-          [files[0].version, files[0].checksum]
-        );
-        await executor.query('COMMIT');
-        const rest = await applyMigrations(executor, migrationsDir, baselineFile);
-        return {
-          newlyApplied: [files[0].version, ...rest.newlyApplied],
-          alreadyApplied: rest.alreadyApplied.filter((v) => v !== files[0].version),
-        };
-      } catch (err) {
-        await executor.query('ROLLBACK');
-        throw err;
-      }
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
-        throw err;
-      }
-    }
-  }
-  await ensureMigrationsTable(executor);
-  const existingResult = await executor.query(
-    'SELECT version, checksum FROM schema_migrations ORDER BY version ASC'
-  );
+  const initialMigration = files[0]?.version === '0001_initial_schema' ? files[0] : undefined;
+  const baselineSql = await loadVerifiedBaselineSql(baselineFile, initialMigration);
+  const regRes = await executor.query("SELECT to_regclass('public.schema_migrations') AS reg");
+  const hasLedger = Boolean(regRes.rows[0]?.reg);
   const appliedMap = new Map<string, string>();
-  for (const row of existingResult.rows) {
-    appliedMap.set(String(row.version), String(row.checksum));
+  if (hasLedger) {
+    const existingResult = await executor.query(
+      'SELECT version, checksum FROM schema_migrations ORDER BY version ASC'
+    );
+    for (const row of existingResult.rows) {
+      appliedMap.set(String(row.version), String(row.checksum));
+    }
   }
   const newlyApplied: string[] = [];
   const alreadyApplied: string[] = [];
+  if (!appliedMap.has('0001_initial_schema') && initialMigration && baselineSql !== undefined) {
+    await executor.query('BEGIN');
+    try {
+      await executor.query(baselineSql);
+      await executor.query(
+        'INSERT INTO schema_migrations (version, checksum) VALUES ($1, $2)',
+        [initialMigration.version, initialMigration.checksum]
+      );
+      await executor.query('COMMIT');
+      newlyApplied.push(initialMigration.version);
+      appliedMap.set(initialMigration.version, initialMigration.checksum);
+    } catch (err) {
+      await executor.query('ROLLBACK');
+      throw err;
+    }
+  } else {
+    await ensureMigrationsTable(executor);
+  }
   for (const migration of files) {
+    if (newlyApplied.includes(migration.version)) {
+      continue;
+    }
     const existingChecksum = appliedMap.get(migration.version);
     if (existingChecksum !== undefined) {
       if (existingChecksum !== migration.checksum) {
@@ -193,7 +204,10 @@ export async function getMigrationStatus(
   migrationsDir: string
 ): Promise<MigrationStatusReport> {
   const files = await loadMigrationFiles(migrationsDir);
-  await ensureMigrationsTable(executor);
+  const regRes = await executor.query("SELECT to_regclass('public.schema_migrations') AS reg");
+  if (!regRes.rows[0]?.reg) {
+    return { applied: [], pending: files.map((f) => f.version) };
+  }
   const existingResult = await executor.query(
     'SELECT version, applied_at FROM schema_migrations ORDER BY version ASC'
   );
@@ -228,4 +242,3 @@ export async function resetLocalDatabase(
   await executor.query('GRANT ALL ON SCHEMA public TO CURRENT_USER');
   return applyMigrations(executor, migrationsDir);
 }
-
