@@ -11,6 +11,7 @@ describe('Forward-Only SQL Migration Workflow & Initial Schema Baseline', () => 
       '0003_inventory_effects_and_reconciliation',
       '0004_integrity_and_operational_indexes',
       '0005_baseline_schema_verification_comments',
+      '0006_schema_migrations_ledger_baseline',
     ]);
   });
   it('defines suppliers and products in 0001_initial_schema.sql with primary keys, unique business identifiers, and audit timestamps', () => {

@@ -174,3 +174,8 @@ $ npm run db:migrate
 $ npm run db:status
 {"target":"harvest_dev@localhost:5432/harvestledger_test","appliedCount":5,"pendingCount":0,"applied":[{"version":"0001_initial_schema","appliedAt":"2026-12-11T12:06:08.981Z"},{"version":"0002_seed_synthetic_domain","appliedAt":"2026-12-11T12:06:09.125Z"},{"version":"0003_inventory_effects_and_reconciliation","appliedAt":"2026-12-11T12:06:09.147Z"},{"version":"0004_integrity_and_operational_indexes","appliedAt":"2026-12-11T12:06:09.168Z"},{"version":"0005_baseline_schema_verification_comments","appliedAt":"2026-12-11T12:29:34.432Z"}],"pending":[]}
 ```
+### Resolving SQL Ledger Placement Without Rewriting `0001_initial_schema.sql` (`0006_schema_migrations_ledger_baseline.sql`)
+- **Why `0001_initial_schema.sql` Remains Unedited:** `0001_initial_schema.sql` was already applied and checksummed in existing environments (`schema_migrations`). Editing `0001` to insert `CREATE TABLE schema_migrations` would alter its SHA-256 checksum and break upgrades on existing databases.
+- **Forward-Safe Resolution:**
+  1. `ensureMigrationsTable()` (`src/db/migrator.ts`) executes `CREATE TABLE IF NOT EXISTS schema_migrations (...)` idempotently before reading/recording migrations so a fresh database can record `0001_initial_schema`.
+  2. `db/migrations/0006_schema_migrations_ledger_baseline.sql` explicitly codifies `CREATE TABLE IF NOT EXISTS schema_migrations (...)` inside the ordered SQL migration stream (`0001`–`0006`) without altering `0001`'s checksum.
