@@ -162,21 +162,30 @@ $ npm run db:migrate
 $ npm run db:status
 {"target":"harvest_dev@localhost:5432/harvestledger_test","appliedCount":4,"pendingCount":0,"applied":[{"version":"0001_initial_schema","appliedAt":"2026-12-11T12:06:00.314Z"},{"version":"0002_seed_synthetic_domain","appliedAt":"2026-12-11T12:06:00.442Z"},{"version":"0003_inventory_effects_and_reconciliation","appliedAt":"2026-12-11T12:06:00.470Z"},{"version":"0004_integrity_and_operational_indexes","appliedAt":"2026-12-11T12:06:00.506Z"}],"pending":[]}
 ```
-### Forward-Only Evolution Verification (`0005_baseline_schema_verification_comments.sql` -- `2026-12-11`)
-Added forward-only migration `0005_baseline_schema_verification_comments.sql` without modifying `0001_initial_schema.sql` (`0001`-`0004` checksums preserved intact) and executed two consecutive `npm run db:migrate` runs:
-```text
-# Run 1: Applies only 0005 onto existing database while skipping 0001-0004
-$ npm run db:migrate
-{"target":"harvest_dev@localhost:5432/harvestledger_test","newlyApplied":["0005_baseline_schema_verification_comments"],"alreadyApplied":["0001_initial_schema","0002_seed_synthetic_domain","0003_inventory_effects_and_reconciliation","0004_integrity_and_operational_indexes"]}
-# Run 2: Repeat run skips all 5 migrations (0 newly applied)
-$ npm run db:migrate
-{"target":"harvest_dev@localhost:5432/harvestledger_test","newlyApplied":[],"alreadyApplied":["0001_initial_schema","0002_seed_synthetic_domain","0003_inventory_effects_and_reconciliation","0004_integrity_and_operational_indexes","0005_baseline_schema_verification_comments"]}
-$ npm run db:status
-{"target":"harvest_dev@localhost:5432/harvestledger_test","appliedCount":5,"pendingCount":0,"applied":[{"version":"0001_initial_schema","appliedAt":"2026-12-11T12:06:08.981Z"},{"version":"0002_seed_synthetic_domain","appliedAt":"2026-12-11T12:06:09.125Z"},{"version":"0003_inventory_effects_and_reconciliation","appliedAt":"2026-12-11T12:06:09.147Z"},{"version":"0004_integrity_and_operational_indexes","appliedAt":"2026-12-11T12:06:09.168Z"},{"version":"0005_baseline_schema_verification_comments","appliedAt":"2026-12-11T12:29:34.432Z"}],"pending":[]}
-```### Formal Ledger-Placement Reconciliation & Exact Creation Order (`ensureMigrationsTable` + `0006_schema_migrations_ledger_baseline.sql`)
-- **Reconciling Literal Placement vs. Immutable Applied History:** `db/migrations/0001_initial_schema.sql` is an already-applied baseline migration (`SHA-256: 661f6a5b72c05f37e910fcb0adee86ba60ea450c943f4c0c3506decdf5aa58d5`). Modifying `0001_initial_schema.sql` to insert `CREATE TABLE schema_migrations` would alter its fingerprint and break existing databases. Instead, the ledger lifecycle is formally reconciled across two idempotent steps without altering `0001`:
-  1. **Runner Bootstrap (`ensureMigrationsTable()` in `src/db/migrator.ts`):** Executes `CREATE TABLE IF NOT EXISTS schema_migrations (version VARCHAR(128) PRIMARY KEY, checksum CHAR(64) NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())` immediately before reading `schema_migrations`, so a fresh database already has the ledger table in place when `0001_initial_schema.sql` runs and records `0001_initial_schema` once.
-  2. **Forward-Only SQL Codification (`db/migrations/0006_schema_migrations_ledger_baseline.sql`):** Codifies that exact same idempotent `CREATE TABLE IF NOT EXISTS schema_migrations (...)` DDL inside the ordered SQL migration stream (`0001`--`0006`) so both the runner and the numbered SQL history explicitly define the ledger while preserving `0001_initial_schema.sql`'s exact checksum.
-- **Verified Fresh & Existing Database Behavior (`tests/migration-workflow.test.ts`):**
-  - On a **fresh disposable database** (`harvestledger_test`, guarded by `assertSafeTestResetTarget` + `TEST_DB_RESET=true`), Run 1 applies `0001`--`0006`, Run 2 reports `newlyApplied:`, `npm run db:status` reports `appliedCount: 6, pendingCount: 0`, and `schema_migrations`, `suppliers`, and `products` are queryable.
-  - On an **existing database** that already recorded `0001_initial_schema` (`661f6a5b...`), `applyMigrations()` skips `0001_initial_schema` without rewriting history and applies only pending migrations (`0002`--`0006`).
+
+### Complete 6-Migration Snapshot Verification & Ledger-Placement Resolution (`0001`--`0006`)
+- **Formal Resolution of Initial-Migration Ledger Placement vs. Immutable Applied History:**
+  - `db/migrations/0001_initial_schema.sql` (`SHA-256: 661f6a5b72c05f37e910fcb0adee86ba60ea450c943f4c0c3506decdf5aa58d5`) was already committed and applied in prior sprint history. Rewriting `0001_initial_schema.sql` to insert `CREATE TABLE schema_migrations` would alter its checksum and break existing databases.
+  - Instead, the ledger lifecycle is satisfied without modifying `0001`: (1) `ensureMigrationsTable()` (`src/db/migrator.ts`) executes `CREATE TABLE IF NOT EXISTS schema_migrations (version VARCHAR(128) PRIMARY KEY, checksum CHAR(64) NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())` idempotently before reading `schema_migrations` so a fresh database records `0001_initial_schema` once on its first run; and (2) `db/migrations/0006_schema_migrations_ledger_baseline.sql` codifies that same `CREATE TABLE IF NOT EXISTS schema_migrations (...)` DDL inside the ordered SQL migration stream (`0001`--`0006`).
+- **Recorded Two-Run Execution, Status & Live Table Query on Fresh Disposable Database (`harvestledger_test`):**
+  ```text
+  # Run 1: Applies all 6 migrations (0001..0006) in order and records each once in schema_migrations
+  $ npm run db:migrate
+  {"target":"harvest_dev@localhost:5432/harvestledger_test","newlyApplied":["0001_initial_schema","0002_seed_synthetic_domain","0003_inventory_effects_and_reconciliation","0004_integrity_and_operational_indexes","0005_baseline_schema_verification_comments","0006_schema_migrations_ledger_baseline"],"alreadyApplied":[]}
+
+  # Run 2: Immediate repeat run applies nothing new (newlyApplied:)
+  $ npm run db:migrate
+  {"target":"harvest_dev@localhost:5432/harvestledger_test","newlyApplied":[],"alreadyApplied":["0001_initial_schema","0002_seed_synthetic_domain","0003_inventory_effects_and_reconciliation","0004_integrity_and_operational_indexes","0005_baseline_schema_verification_comments","0006_schema_migrations_ledger_baseline"]}
+
+  # Inspect migration status (6 applied, 0 pending)
+  $ npm run db:status
+  {"target":"harvest_dev@localhost:5432/harvestledger_test","appliedCount":6,"pendingCount":0,"applied":[{"version":"0001_initial_schema","appliedAt":"2026-12-11T14:28:45.075Z"},{"version":"0002_seed_synthetic_domain","appliedAt":"2026-12-11T14:28:45.245Z"},{"version":"0003_inventory_effects_and_reconciliation","appliedAt":"2026-12-11T14:28:45.276Z"},{"version":"0004_integrity_and_operational_indexes","appliedAt":"2026-12-11T14:28:45.346Z"},{"version":"0005_baseline_schema_verification_comments","appliedAt":"2026-12-11T14:28:45.438Z"},{"version":"0006_schema_migrations_ledger_baseline","appliedAt":"2026-12-11T14:28:45.445Z"}],"pending":[]}
+
+  # Query schema_migrations, suppliers, and products to confirm usability
+  {"ledger":[{"version":"0001_initial_schema","checksum_len":64},{"version":"0002_seed_synthetic_domain","checksum_len":64},{"version":"0003_inventory_effects_and_reconciliation","checksum_len":64},{"version":"0004_integrity_and_operational_indexes","checksum_len":64},{"version":"0005_baseline_schema_verification_comments","checksum_len":64},{"version":"0006_schema_migrations_ledger_baseline","checksum_len":64}],"suppliers":[{"supplier_id":"sup_gvp_001","supplier_code":"GVP-NORTH-01","name":"Green Valley Produce","status":"ACTIVE"},{"supplier_id":"sup_riv_003","supplier_code":"RIV-WEST-03","name":"Riverbend Orchards","status":"ACTIVE"},{"supplier_id":"sup_sun_002","supplier_code":"SUN-EAST-02","name":"Sunrise Farms Cooperative","status":"ACTIVE"}],"products":[{"sku":"sku_apple_gala_crate","name":"Gala Apples - Standard Crate","default_unit":"crates","status":"ACTIVE"},{"sku":"sku_tomato_roma_crate","name":"Roma Tomatoes - Standard Crate","default_unit":"crates","status":"ACTIVE"}]}
+
+  # Guarded live PostgreSQL integration test suite (tests/migration-workflow.test.ts)
+  $ DATABASE_URL="postgresql://harvest_dev:<local-only>@localhost:5432/harvestledger_test" TEST_DB_RESET=true npx vitest run tests/migration-workflow.test.ts
+  Test Files  1 passed (1)
+       Tests  5 passed (5)
+  ```
