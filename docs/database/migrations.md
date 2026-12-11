@@ -1,7 +1,7 @@
-﻿# PostgreSQL Migration Workflow, Recovery & Ordering Rules
+# PostgreSQL Migration Workflow, Recovery & Ordering Rules
 ## 1. Local Configuration & Process Environment
-Database migration commands (`npm run db:migrate`, `npm run db:status`, and `npm run db:reset`) read `DATABASE_URL` directly from the **process environment** (`process.env.DATABASE_URL`) via `loadDatabaseConfig()` (`src/config/database.ts`).
-> **Important:** Simply saving `.env` on disk does **not** automatically load `DATABASE_URL` into the migration CLI's process environment. Supply `DATABASE_URL` explicitly in your shell session or load `.env` when invoking the command:
+Database migration commands (`npm run db:migrate`, `npm run db:status`, and `npm run db:reset`) load configuration through `runMigrationCli()` (`src/db/migrate.ts`) and `loadPostgresConnectionConfig()` (`src/config/database.ts`).
+- **Automatic `.env` Loading with Explicit Shell Precedence:** When invoked via the CLI (`process.env`), `runMigrationCli()` calls `loadEnvFileIfPresent()` (`src/env-file.ts`), which loads unset variables from `.env` if present on disk while preserving any explicitly supplied shell/process environment variables (`DATABASE_URL`, `PGSSLMODE`, etc.) without overwriting them.
 - **Tracked placeholder template (`.env.example`):**
   ```env
   DATABASE_URL=postgresql://harvest_dev:change-me-local-only@localhost:5432/harvestledger_dev

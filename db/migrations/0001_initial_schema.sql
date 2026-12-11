@@ -1,4 +1,3 @@
--- Forward-only baseline schema (Month 3, Sprint 2): defines suppliers, products, memberships, snapshots, receipts, ledger, reconciliation, and idempotency.
 -- Migration: 0001_initial_schema.sql
 -- Establishes the core HarvestLedger Supplier Stock Exchange tables and constraints.
 CREATE TABLE IF NOT EXISTS suppliers (
