@@ -17,7 +17,9 @@
 ## 2. Relational Integrity & Traceability Rules
 - **Primary Keys & Unique Business Identifiers:** `warehouses` enforces `warehouse_id PRIMARY KEY`, `warehouse_code NOT NULL UNIQUE`, `NOT NULL` on `name` and `region_code`, status domain `CHECK (status IN ('ACTIVE', 'INACTIVE'))`, non-blank `CHECK` constraints, and `TIMESTAMPTZ` `created_at` / `updated_at` audit columns.
 - **End-to-End Traceability Foreign Keys:** `stock_snapshots` and `warehouse_receipts` enforce foreign keys to `suppliers(supplier_id)`, `products(sku)`, and `warehouses(warehouse_id)` (`fk_stock_snapshots_warehouse`, `fk_warehouse_receipts_warehouse`) so no snapshot or receipt can reference an unknown supplier, product, or warehouse.
-- **Targeted Operational Index (`idx_warehouses_status_code`):** Composite B-tree index `ON warehouses (status, warehouse_code)` accelerates active facility resolution during inbound warehouse receipt intake (`WHERE status = 'ACTIVE' AND warehouse_code = $1`).
+- **Targeted Operational Index (`idx_warehouses_status_code`) & Maintenance Trade-off:**
+  - **Query Pattern & Read Benefit:** Composite B-tree index `ON warehouses (status, warehouse_code)` avoids sequential scans when resolving active facilities by business identifier (`SELECT warehouse_id, name, region_code FROM warehouses WHERE status = 'ACTIVE' AND warehouse_code = $1`) during inbound warehouse receipt and stock snapshot intake.
+  - **Storage & Write-Maintenance Cost:** Consumes additional B-tree disk and shared-buffer memory and incurs extra write work from PostgreSQL to maintain index entries whenever rows are inserted, deleted, or updated on `status` or `warehouse_code`. Because `warehouses` is a low-churn, read-heavy reference table, the read-lookup gain outweighs the minimal write overhead.
 ## 3. Idempotent Seed Command & Recorded Integrity Verification
 ```text
 \$ npm run db:migrate
@@ -26,7 +28,5 @@
 {"target":"harvest_dev@localhost:5432/harvestledger_test","seeded":true,"counts":{"suppliers":3,"products":2,"warehouses":2,"supplierProducts":3}}
 # Second consecutive seed run confirms idempotency (identical counts, zero duplicates)
 \$ npm run db:seed
-{"target":"harvest_dev@localhost:5432/harvestledger_test","seeded":true,"counts":{"suppliers":3,"products":2,"warehouses":2,"supplierProducts":3}}
-```
 {"target":"harvest_dev@localhost:5432/harvestledger_test","seeded":true,"counts":{"suppliers":3,"products":2,"warehouses":2,"supplierProducts":3}}
 ```
