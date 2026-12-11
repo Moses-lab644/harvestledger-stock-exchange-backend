@@ -162,3 +162,15 @@ $ npm run db:migrate
 $ npm run db:status
 {"target":"harvest_dev@localhost:5432/harvestledger_test","appliedCount":4,"pendingCount":0,"applied":[{"version":"0001_initial_schema","appliedAt":"2026-12-11T12:06:00.314Z"},{"version":"0002_seed_synthetic_domain","appliedAt":"2026-12-11T12:06:00.442Z"},{"version":"0003_inventory_effects_and_reconciliation","appliedAt":"2026-12-11T12:06:00.470Z"},{"version":"0004_integrity_and_operational_indexes","appliedAt":"2026-12-11T12:06:00.506Z"}],"pending":[]}
 ```
+### Forward-Only Evolution Verification (`0005_baseline_schema_verification_comments.sql` — `2026-12-11`)
+Added forward-only migration `0005_baseline_schema_verification_comments.sql` without modifying `0001_initial_schema.sql` (`0001`–`0004` checksums preserved intact) and executed two consecutive `npm run db:migrate` runs:
+```text
+# Run 1: Applies only 0005 onto existing database while skipping 0001-0004
+$ npm run db:migrate
+{"target":"harvest_dev@localhost:5432/harvestledger_test","newlyApplied":["0005_baseline_schema_verification_comments"],"alreadyApplied":["0001_initial_schema","0002_seed_synthetic_domain","0003_inventory_effects_and_reconciliation","0004_integrity_and_operational_indexes"]}
+# Run 2: Repeat run skips all 5 migrations (0 newly applied)
+$ npm run db:migrate
+{"target":"harvest_dev@localhost:5432/harvestledger_test","newlyApplied":[],"alreadyApplied":["0001_initial_schema","0002_seed_synthetic_domain","0003_inventory_effects_and_reconciliation","0004_integrity_and_operational_indexes","0005_baseline_schema_verification_comments"]}
+$ npm run db:status
+{"target":"harvest_dev@localhost:5432/harvestledger_test","appliedCount":5,"pendingCount":0,"applied":[{"version":"0001_initial_schema","appliedAt":"2026-12-11T12:06:08.981Z"},{"version":"0002_seed_synthetic_domain","appliedAt":"2026-12-11T12:06:09.125Z"},{"version":"0003_inventory_effects_and_reconciliation","appliedAt":"2026-12-11T12:06:09.147Z"},{"version":"0004_integrity_and_operational_indexes","appliedAt":"2026-12-11T12:06:09.168Z"},{"version":"0005_baseline_schema_verification_comments","appliedAt":"2026-12-11T12:29:34.432Z"}],"pending":[]}
+```
