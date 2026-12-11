@@ -89,6 +89,7 @@ describe('Forward-Only SQL Migration Workflow & Initial Schema Baseline', () => 
       '0004_integrity_and_operational_indexes',
       '0005_baseline_schema_verification_comments',
       '0006_schema_migrations_ledger_baseline',
+      '0007_warehouses_and_traceable_references',
     ]);
     expect(insertedVersions).not.toContain('0001_initial_schema');
     const tempDir = mkdtempSync(join(tmpdir(), 'hl-mig-strict-'));

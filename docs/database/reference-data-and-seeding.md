@@ -28,3 +28,5 @@
 \$ npm run db:seed
 {"target":"harvest_dev@localhost:5432/harvestledger_test","seeded":true,"counts":{"suppliers":3,"products":2,"warehouses":2,"supplierProducts":3}}
 ```
+{"target":"harvest_dev@localhost:5432/harvestledger_test","seeded":true,"counts":{"suppliers":3,"products":2,"warehouses":2,"supplierProducts":3}}
+```

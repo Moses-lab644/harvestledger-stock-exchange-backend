@@ -44,10 +44,10 @@ describe('Traceable Reference Data Schema, Idempotent Seeding & Integrity Constr
           client.query("INSERT INTO warehouses (warehouse_id, warehouse_code, name, region_code) VALUES ('wh_blank_999', '   ', 'Blank Code', 'NORTH-01')"),
         ).rejects.toMatchObject({ code: '23514' });
         await expect(
-          client.query("INSERT INTO stock_snapshots (snapshot_id, supplier_id, sku, source_message_id, warehouse_id, unit, reported_quantity, submitted_at) VALUES ('snap_bad_wh', 'sup_gvp_001', 'sku_tomato_roma_crate', 'msg_bad_wh', 'wh_unknown_999', 'crates', 100, '2026-12-10T08:00:00Z')"),
+          client.query("INSERT INTO stock_snapshots (snapshot_id, supplier_id, sku, source_message_id, source_version, warehouse_id, unit, reported_quantity, submitted_at) VALUES ('snap_bad_wh', 'sup_gvp_001', 'sku_tomato_roma_crate', 'msg_bad_wh', '1.0', 'wh_unknown_999', 'crates', 100, '2026-12-10T08:00:00Z')"),
         ).rejects.toMatchObject({ code: '23503', constraint: 'fk_stock_snapshots_warehouse' });
         await expect(
-          client.query("INSERT INTO warehouse_receipts (receipt_id, supplier_id, sku, source_message_id, external_receipt_ref, warehouse_id, unit, received_quantity, received_at) VALUES ('rcpt_bad_wh', 'sup_gvp_001', 'sku_tomato_roma_crate', 'msg_rcpt_bad_wh', 'ext_bad_wh', 'wh_unknown_999', 'crates', 95, '2026-12-10T09:00:00Z')"),
+          client.query("INSERT INTO warehouse_receipts (receipt_id, snapshot_id, supplier_id, sku, source_message_id, external_receipt_ref, warehouse_id, unit, received_quantity, received_at) VALUES ('rcpt_bad_wh', 'snap_20261209_0042', 'sup_gvp_001', 'sku_tomato_roma_crate', 'msg_rcpt_bad_wh', 'ext_bad_wh', 'wh_unknown_999', 'crates', 95, '2026-12-10T09:00:00Z')"),
         ).rejects.toMatchObject({ code: '23503', constraint: 'fk_warehouse_receipts_warehouse' });
       } finally {
         await client.end();
