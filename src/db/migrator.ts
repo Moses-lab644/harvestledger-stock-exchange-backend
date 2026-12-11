@@ -144,30 +144,3 @@ export async function resetLocalDatabase(
   await executor.query('GRANT ALL ON SCHEMA public TO CURRENT_USER');
   return applyMigrations(executor, migrationsDir);
 }
-export async function getMigrationStatus(executor: SqlExecutor, migrationsDir: string): Promise<MigrationStatusReport> {
-  const files = await loadMigrationFiles(migrationsDir);
-  const regRes = await executor.query("SELECT to_regclass('public.schema_migrations') AS reg");
-  if (!regRes.rows[0]?.reg) return { applied: [], pending: files.map((f) => f.version) };
-  const existingResult = await executor.query('SELECT version, applied_at FROM schema_migrations ORDER BY version ASC');
-  const appliedByVersion = new Map<string, string>();
-  for (const row of existingResult.rows) {
-    appliedByVersion.set(String(row.version), row.applied_at instanceof Date ? row.applied_at.toISOString() : String(row.applied_at));
-  }
-  const applied: Array<{ version: string; appliedAt: string }> = [];
-  const pending: string[] = [];
-  for (const migration of files) {
-    const appliedAt = appliedByVersion.get(migration.version);
-    if (appliedAt !== undefined) applied.push({ version: migration.version, appliedAt });
-    else pending.push(migration.version);
-  }
-  return { applied, pending };
-}
-export async function resetLocalDatabase(
-  executor: SqlExecutor, config: DatabaseConfig, migrationsDir: string, confirmed: boolean, effectiveTarget?: EffectiveConnectionTarget
-): Promise<{ newlyApplied: string[]; alreadyApplied: string[] }> {
-  assertSafeDisposableTarget(config, confirmed, effectiveTarget);
-  await executor.query('DROP SCHEMA IF EXISTS public CASCADE');
-  await executor.query('CREATE SCHEMA public');
-  await executor.query('GRANT ALL ON SCHEMA public TO CURRENT_USER');
-  return applyMigrations(executor, migrationsDir);
-}
