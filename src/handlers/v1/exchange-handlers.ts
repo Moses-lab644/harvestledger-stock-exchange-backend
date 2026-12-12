@@ -1,4 +1,4 @@
-﻿import { FastifyReply, FastifyRequest } from 'fastify';
+import { FastifyReply, FastifyRequest } from 'fastify';
 import { ExchangeApplicationService } from '../../services/exchange-service.js';
 export interface CreateStockSnapshotBody {
   sourceMessageId: string;
@@ -29,11 +29,11 @@ export function createStockSnapshotHandler(service: ExchangeApplicationService) 
     request: FastifyRequest<{ Body: CreateStockSnapshotBody; Headers: IdempotencyHeader }>,
     reply: FastifyReply,
   ) => {
-    const result = await service.recordStockSnapshot({
+    const { record, replayed } = await service.acceptStockSnapshot({
       idempotencyKey: request.headers['idempotency-key'],
       ...request.body,
     });
-    return reply.code(201).send(result);
+    return reply.code(replayed ? 200 : 201).send(record);
   };
 }
 export function createWarehouseReceiptHandler(service: ExchangeApplicationService) {

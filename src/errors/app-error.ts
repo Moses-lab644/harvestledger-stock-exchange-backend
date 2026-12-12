@@ -3,6 +3,7 @@ export type AppErrorCode =
   | 'PAYLOAD_TOO_LARGE'
   | 'UNSUPPORTED_MEDIA_TYPE'
   | 'CONFLICT'
+  | 'IDEMPOTENCY_KEY_REUSED'
   | 'UNPROCESSABLE_ENTITY'
   | 'CONFIGURATION_ERROR'
   | 'DEPENDENCY_UNAVAILABLE'
@@ -60,7 +61,16 @@ export class ConflictAppError extends AppError {
     });
   }
 }
-export class UnprocessableDomainAppError extends AppError {
+export class IdempotencyKeyReusedAppError extends AppError {
+  constructor(diagnosticDetail?: string) {
+    super({
+      statusCode: 409,
+      code: 'IDEMPOTENCY_KEY_REUSED',
+      publicMessage: 'Idempotency-Key was already used with a different request payload',
+      diagnosticDetail,
+    });
+  }
+}export class UnprocessableDomainAppError extends AppError {
   constructor(publicMessage: string, diagnosticDetail?: string) {
     super({
       statusCode: 422,

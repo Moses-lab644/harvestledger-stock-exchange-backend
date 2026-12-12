@@ -35,3 +35,23 @@
 | **`404 Not Found`** | **Future Persisted Check** | `SNAPSHOT_NOT_FOUND` | Reserved for missing `supplierId`, `sku`, or `snapshotId` in storage sprint. |
 | **`409 Conflict`** | **Future Persisted Check** | `DUPLICATE_EXTERNAL_RECEIPT_CONFLICT` | Reserved for conflicting duplicate `Idempotency-Key` or `(supplierId, externalReceiptRef)` in storage sprint. |
 | **`422 Unprocessable Entity`** | **Future Persisted Check** | `UNLINKED_SUPPLIER_PRODUCT` | Reserved for unlinked `(supplierId, sku)` membership or snapshot mismatch in storage sprint. |
+
+## Snapshot identity validation and idempotency (`POST /api/v1/stock-snapshots`)
+
+Requests are validated at the HTTP boundary before the service or persistence layer runs. A rejected request writes nothing.
+
+| Field | Rule |
+|---|---|
+| `sourceMessageId`, `supplierId`, `warehouseId`, `sku` | 1 to 128 / 64 characters, letters, digits, `.`, `_`, `:`, `-`, starting with a letter or digit |
+| `sourceVersion`, `unit` | non-blank text within the length limit |
+| `reportedQuantity` | integer from 0 to 2147483647 |
+| `submittedAt` | RFC 3339 date-time |
+| `Idempotency-Key` header | required, 1 to 128 characters, same character rules as the identifiers |
+
+Outcomes:
+- First use of a key: `201 Created`. The accepted snapshot carries its `sourceMessageId`, so diagnostics can trace the original submission.
+- Same key and same payload (property order ignored): `200 OK` with the original snapshot; nothing is written again.
+- Same key and a different payload: `409` with error code `IDEMPOTENCY_KEY_REUSED`; nothing is written, and the key is never echoed in the response.
+- Any validation failure: `400` with error code `VALIDATION_ERROR`.
+
+Current limitation: key tracking is process-local (`src/services/idempotency.ts`) and the persistence adapter is still the contract placeholder (`persisted: false`). The durable counterpart is the `idempotency_records` table (`request_fingerprint`), which the PostgreSQL write adapter will use.

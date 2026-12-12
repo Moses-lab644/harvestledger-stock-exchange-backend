@@ -1,4 +1,8 @@
-﻿export const API_V1_PREFIX = '/api/v1' as const;
+export const API_V1_PREFIX = '/api/v1' as const;
+export const IDENTIFIER_PATTERN = '^[A-Za-z0-9][A-Za-z0-9._:-]*$';
+export const IDEMPOTENCY_KEY_PATTERN = '^[A-Za-z0-9][A-Za-z0-9._:-]*$';
+export const NON_BLANK_PATTERN = '^\\S(?:.*\\S)?$';
+export const MAX_REPORTED_QUANTITY = 2147483647;
 export const idempotencyHeadersSchema = {
   type: 'object',
   required: ['idempotency-key'],
@@ -7,6 +11,7 @@ export const idempotencyHeadersSchema = {
       type: 'string',
       minLength: 1,
       maxLength: 128,
+      pattern: IDEMPOTENCY_KEY_PATTERN,
     },
   },
 } as const;
@@ -40,13 +45,13 @@ export const createStockSnapshotBodySchema = {
   ],
   additionalProperties: false,
   properties: {
-    sourceMessageId: { type: 'string', minLength: 1, maxLength: 128 },
-    sourceVersion: { type: 'string', minLength: 1, maxLength: 64 },
-    supplierId: { type: 'string', minLength: 1, maxLength: 64 },
-    warehouseId: { type: 'string', minLength: 1, maxLength: 64 },
-    sku: { type: 'string', minLength: 1, maxLength: 64 },
-    unit: { type: 'string', minLength: 1, maxLength: 32 },
-    reportedQuantity: { type: 'integer', minimum: 0 },
+    sourceMessageId: { type: 'string', minLength: 1, maxLength: 128, pattern: IDENTIFIER_PATTERN },
+    sourceVersion: { type: 'string', minLength: 1, maxLength: 64, pattern: NON_BLANK_PATTERN },
+    supplierId: { type: 'string', minLength: 1, maxLength: 64, pattern: IDENTIFIER_PATTERN },
+    warehouseId: { type: 'string', minLength: 1, maxLength: 64, pattern: IDENTIFIER_PATTERN },
+    sku: { type: 'string', minLength: 1, maxLength: 64, pattern: IDENTIFIER_PATTERN },
+    unit: { type: 'string', minLength: 1, maxLength: 32, pattern: NON_BLANK_PATTERN },
+    reportedQuantity: { type: 'integer', minimum: 0, maximum: MAX_REPORTED_QUANTITY },
     submittedAt: { type: 'string', format: 'date-time' },
   },
 } as const;
