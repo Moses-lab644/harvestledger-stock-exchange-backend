@@ -3,7 +3,7 @@ import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Client } from 'pg';
-import { loadDatabaseConfig } from '../src/config/database.js';
+import { loadDatabaseConfig, loadPostgresConnectionConfig } from '../src/config/database.js';
 import { BootstrapVerificationReport, runBootstrapVerification, verifyBootstrappedDatabase } from '../src/db/bootstrap-verify.js';
 import { applyMigrations, getMigrationStatus } from '../src/db/migrator.js';
 import { seedTraceableReferenceData } from '../src/db/seed.js';
@@ -42,6 +42,9 @@ describe('Fresh-Database Bootstrap Verification & Migration Fault Recovery', () 
   });
   it.skipIf(!canRunLivePg)('identifies failed migration safely without credentials and passes full verification after recovery', async () => {
     const config = loadDatabaseConfig(process.env);
+    const pgConfig = loadPostgresConnectionConfig(process.env);
+    const testPassword = pgConfig.password && pgConfig.password.length > 0 ? pgConfig.password : 'change-me-local-only';
+    expect(testPassword.length).toBeGreaterThan(0);
     const client = new Client({ connectionString: config.connectionString });
     assertSafeTestResetTarget(config, process.env, { host: client.host, database: client.database });
     const tempDir = mkdtempSync(join(tmpdir(), 'hl-fault-recovery-'));
@@ -58,7 +61,7 @@ describe('Fresh-Database Bootstrap Verification & Migration Fault Recovery', () 
         }
         expect(capturedErrorMessage).toContain("Migration '0008_invalid_schema_fault' failed");
         expect(capturedErrorMessage).toMatch(/non_existent_harvest_table/i);
-        if (config.password) expect(capturedErrorMessage).not.toContain(config.password);
+        expect(capturedErrorMessage).not.toContain(testPassword);
         expect(capturedErrorMessage).not.toContain(config.connectionString);
         const statusAfterFault = await getMigrationStatus(client, tempDir);
         expect(statusAfterFault.applied).toHaveLength(7);
