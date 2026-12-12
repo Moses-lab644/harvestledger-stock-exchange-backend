@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import type { DatabaseConfig } from '../config/database.js';
+import { sanitizeDiagnosticText } from '../errors/app-error.js';
 export interface QueryResultLike { rows: Record<string, unknown>[]; }
 export interface SqlExecutor { query(sql: string, params?: unknown[]): Promise<QueryResultLike>; }
 export interface MigrationFile { version: string; filename: string; sql: string; checksum: string; }
@@ -94,7 +95,11 @@ export async function applyMigrations(
       await executor.query('COMMIT');
       newlyApplied.push(initialMigration.version);
       appliedMap.set(initialMigration.version, initialMigration.checksum);
-    } catch (err) { await executor.query('ROLLBACK'); throw err; }
+    } catch (err) {
+      await executor.query('ROLLBACK');
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      throw new Error(`Migration '${initialMigration.version}' failed: ${sanitizeDiagnosticText(rawMsg)}`);
+    }
   } else {
     await ensureMigrationsTable(executor);
   }
@@ -114,7 +119,11 @@ export async function applyMigrations(
       await executor.query('INSERT INTO schema_migrations (version, checksum) VALUES ($1, $2)', [migration.version, migration.checksum]);
       await executor.query('COMMIT');
       newlyApplied.push(migration.version);
-    } catch (err) { await executor.query('ROLLBACK'); throw err; }
+    } catch (err) {
+      await executor.query('ROLLBACK');
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      throw new Error(`Migration '${migration.version}' failed: ${sanitizeDiagnosticText(rawMsg)}`);
+    }
   }
   return { newlyApplied, alreadyApplied };
 }
