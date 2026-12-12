@@ -1,10 +1,11 @@
-﻿import { resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from 'pg';
 import {
   describeDatabaseConfig,
-  loadDatabaseConfig,
+  loadPostgresConnectionConfig,
 } from '../config/database.js';
+import { loadEnvFileIfPresent } from '../env-file.js';
 import {
   applyMigrations,
   assertSafeDisposableTarget,
@@ -27,13 +28,26 @@ export async function runMigrationCli(
   migrationsDir: string = resolve(process.cwd(), 'db/migrations'),
   options: { confirmLocalReset?: boolean } = {}
 ): Promise<void> {
-  const config = loadDatabaseConfig(env);
+  if (env === process.env) {
+    const envFailure = loadEnvFileIfPresent();
+    if (envFailure) {
+      throw new Error(JSON.stringify(envFailure));
+    }
+  }
+  const config = loadPostgresConnectionConfig(env);
   const confirmed =
     options.confirmLocalReset === true || env.CONFIRM_LOCAL_RESET === 'true';
   if (command === 'reset') {
     assertSafeDisposableTarget(config, confirmed);
   }
-  const client = new Client({ connectionString: config.connectionString });
+  const client = new Client({
+    host: config.host,
+    port: config.port,
+    database: config.database,
+    user: config.user,
+    password: config.password,
+    ssl: config.ssl,
+  });
   const effectiveTarget = { host: client.host, database: client.database };
   if (command === 'reset') {
     assertSafeDisposableTarget(config, confirmed, effectiveTarget);

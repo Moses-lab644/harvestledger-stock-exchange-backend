@@ -10,7 +10,7 @@ import {
   UnconfiguredPersistenceReadinessProbe,
 } from '../../persistence/readiness.js';
 export interface V1ReadinessSnapshot {
-  status: 'http_ready_only' | 'not_ready';
+  status: 'ready' | 'http_ready_only' | 'not_ready';
   httpReady: true;
   databaseChecked: boolean;
   reason: string;
@@ -78,6 +78,22 @@ export const v1StatusRoutes: FastifyPluginAsync<V1StatusRouteOptions> = async (
         timestamp: new Date().toISOString(),
       });
     }
+    if (reachability.checked) {
+      return reply.code(200).send({
+        status: 'ok',
+        service: 'harvestledger-exchange-api',
+        apiVersion: 'v1',
+        requestId: request.id,
+        liveness: { status: 'alive' },
+        readiness: {
+          status: 'ready',
+          httpReady: true,
+          databaseChecked: true,
+          reason: reachability.reason,
+        },
+        timestamp: new Date().toISOString(),
+      });
+    }
     return reply.code(200).send({
       status: 'ok',
       service: 'harvestledger-exchange-api',
@@ -88,8 +104,7 @@ export const v1StatusRoutes: FastifyPluginAsync<V1StatusRouteOptions> = async (
         status: 'http_ready_only',
         httpReady: true,
         databaseChecked: false,
-        reason:
-          'PostgreSQL readiness probe is not implemented yet; process is ready for HTTP contract requests only.',
+        reason: reachability.reason,
       },
       timestamp: new Date().toISOString(),
     });

@@ -1,20 +1,33 @@
+import { sanitizeDiagnosticText } from '../errors/app-error.js';
+import { PostgresPoolLike } from './postgres-pool.js';
 export interface PersistenceReachabilityResult {
   reachable: boolean;
   checked: boolean;
   reason: string;
 }
-/**
- * Narrow dependency boundary for reporting whether persistence is reachable.
- * Allows readiness behavior and failure recovery to be tested via dependency
- * injection before real PostgreSQL pool checks are wired.
- */
 export interface PersistenceReadinessProbe {
   checkReachable(): Promise<PersistenceReachabilityResult>;
 }
-/**
- * Development-safe default probe for this sprint: reports HTTP process readiness
- * honestly without pretending an unimplemented database check proves PostgreSQL health.
- */
+export class PostgresPersistenceReadinessProbe implements PersistenceReadinessProbe {
+  constructor(private readonly pool: Pick<PostgresPoolLike, 'query'>) {}
+  async checkReachable(): Promise<PersistenceReachabilityResult> {
+    try {
+      await this.pool.query('SELECT 1 AS ok');
+      return {
+        reachable: true,
+        checked: true,
+        reason: 'PostgreSQL connectivity verified',
+      };
+    } catch (err) {
+      const rawMessage = err instanceof Error ? err.message : 'PostgreSQL connectivity check failed';
+      return {
+        reachable: false,
+        checked: true,
+        reason: sanitizeDiagnosticText(rawMessage),
+      };
+    }
+  }
+}
 export class UnconfiguredPersistenceReadinessProbe implements PersistenceReadinessProbe {
   async checkReachable(): Promise<PersistenceReachabilityResult> {
     return {
@@ -25,10 +38,6 @@ export class UnconfiguredPersistenceReadinessProbe implements PersistenceReadine
     };
   }
 }
-/**
- * Stateful test double that simulates persistence outages and recovery
- * through dependency injection without modifying route code.
- */
 export class SimulatedPersistenceReadinessProbe implements PersistenceReadinessProbe {
   private reachable = true;
   private diagnosticReason = 'Simulated persistence dependency reachable';
