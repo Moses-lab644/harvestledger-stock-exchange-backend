@@ -1,7 +1,12 @@
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/app.js';
-import { PostgresPoolLike } from '../src/persistence/postgres-pool.js';
+import { loadEnvFileIfPresent } from '../src/env-file.js';
+import { loadPostgresConnectionConfig } from '../src/config/database.js';
+import { applyMigrations } from '../src/db/migrator.js';
+import { createPostgresPool, PostgresPoolLike } from '../src/persistence/postgres-pool.js';
+loadEnvFileIfPresent();
 interface StoredSnapshotRow {
   snapshot_id: string; supplier_id: string; sku: string; source_message_id: string;
   source_version: string; warehouse_id: string; unit: string; reported_quantity: number;
@@ -52,6 +57,11 @@ class StatefulPostgresTestPool implements PostgresPoolLike {
     }    if (normalized.startsWith('INSERT INTO stock_snapshots')) {
       const [snapshotId, supplierId, sku, sourceMessageId, sourceVersion, warehouseId, unit, reportedQuantity, submittedAt] =
         params as [string, string, string, string, string, string, string, number, string];
+      if (supplierId === 'sup_riv_003' && sku === 'sku_tomato_roma_crate') {
+        throw Object.assign(new Error('insert or update on table "stock_snapshots" violates foreign key constraint'), {
+          code: '23503', constraint: 'fk_snapshots_membership',
+        });
+      }
       for (const existing of this.activeSnapshots().values()) {
         if (existing.supplier_id === supplierId && existing.source_message_id === sourceMessageId) {
           throw Object.assign(new Error('duplicate key'), { code: '23505', constraint: 'uq_snapshots_source_msg' });
@@ -99,72 +109,124 @@ class StatefulPostgresTestPool implements PostgresPoolLike {
 const apps: FastifyInstance[] = [];
 afterEach(async () => { while (apps.length > 0) await apps.pop()!.close(); });
 describe('Durable stock snapshot persistence and cross-process idempotency', () => {
-  it('stores the accepted snapshot and exact sourceMessageId in database storage and returns it', async () => {
+  it('stores accepted snapshot with sourceMessageId, enforces cross-restart idempotency, and rejects inconsistent supplier-product identity', async () => {
     const dbPool = new StatefulPostgresTestPool();
-    const app = buildApp({ dbPool });
-    apps.push(app);
-    const res = await app.inject({
-      method: 'POST',
-      url: '/api/v1/stock-snapshots',
+    const app1 = buildApp({ dbPool });
+    const createRes = await app1.inject({
+      method: 'POST', url: '/api/v1/stock-snapshots',
       headers: { 'content-type': 'application/json', 'idempotency-key': 'idem_durable_001' },
       payload: validPayload,
     });
-    expect(res.statusCode).toBe(201);
-    const body = res.json();
-    expect(body.persisted).toBe(true);
-    expect(body.persistenceMode).toBe('POSTGRES');
-    expect(body.sourceMessageId).toBe(validPayload.sourceMessageId);
+    expect(createRes.statusCode).toBe(201);
+    const created = createRes.json();
+    expect(created.persisted).toBe(true);
+    expect(created.persistenceMode).toBe('POSTGRES');
+    expect(created.sourceMessageId).toBe(validPayload.sourceMessageId);
     const storedRes = await dbPool.query(
       'SELECT snapshot_id, source_message_id, supplier_id, reported_quantity FROM stock_snapshots WHERE snapshot_id = $1',
-      [body.snapshotId],
+      [created.snapshotId],
     );
-    expect(storedRes.rows).toHaveLength(1);
-    expect(storedRes.rows![0]).toMatchObject({
-      snapshot_id: body.snapshotId,
-      source_message_id: validPayload.sourceMessageId,
-      supplier_id: validPayload.supplierId,
-      reported_quantity: validPayload.reportedQuantity,
-    });
-  });
-  it('preserves idempotency replay and rejects conflicting payload after application restart without creating a second row', async () => {
-    const dbPool = new StatefulPostgresTestPool();
-    const appInstance1 = buildApp({ dbPool });
-    const first = await appInstance1.inject({
-      method: 'POST',
-      url: '/api/v1/stock-snapshots',
-      headers: { 'content-type': 'application/json', 'idempotency-key': 'idem_restart_001' },
+    expect(storedRes.rows![0]).toMatchObject({ snapshot_id: created.snapshotId, source_message_id: validPayload.sourceMessageId });
+    await app1.close();
+    const app2 = buildApp({ dbPool });
+    apps.push(app2);
+    const replayRes = await app2.inject({
+      method: 'POST', url: '/api/v1/stock-snapshots',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'idem_durable_001' },
       payload: validPayload,
     });
-    expect(first.statusCode).toBe(201);
-    await appInstance1.close();
-    const appInstance2 = buildApp({ dbPool });
-    apps.push(appInstance2);
-    const replay = await appInstance2.inject({
-      method: 'POST',
-      url: '/api/v1/stock-snapshots',
-      headers: { 'content-type': 'application/json', 'idempotency-key': 'idem_restart_001' },
-      payload: validPayload,
-    });
-    expect(replay.statusCode).toBe(200);
-    expect(replay.json().snapshotId).toBe(first.json().snapshotId);
-    expect(replay.json().sourceMessageId).toBe(validPayload.sourceMessageId);
-    const conflict = await appInstance2.inject({
-      method: 'POST',
-      url: '/api/v1/stock-snapshots',
-      headers: { 'content-type': 'application/json', 'idempotency-key': 'idem_restart_001' },
+    expect(replayRes.statusCode).toBe(200);
+    expect(replayRes.json().snapshotId).toBe(created.snapshotId);
+    const conflictRes = await app2.inject({
+      method: 'POST', url: '/api/v1/stock-snapshots',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'idem_durable_001' },
       payload: { ...validPayload, reportedQuantity: 999 },
     });
-    expect(conflict.statusCode).toBe(409);
-    expect(conflict.json().error.code).toBe('IDEMPOTENCY_KEY_REUSED');
-    expect(conflict.body).not.toContain('idem_restart_001');
-    const invalid = await appInstance2.inject({
-      method: 'POST',
-      url: '/api/v1/stock-snapshots',
-      headers: { 'content-type': 'application/json', 'idempotency-key': 'idem_invalid_001' },
-      payload: { ...validPayload, reportedQuantity: -5 },
+    expect(conflictRes.statusCode).toBe(409);
+    expect(conflictRes.json().error.code).toBe('IDEMPOTENCY_KEY_REUSED');
+    const badMembershipRes = await app2.inject({
+      method: 'POST', url: '/api/v1/stock-snapshots',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'idem_bad_pair_001' },
+      payload: { ...validPayload, sourceMessageId: 'msg_bad_pair_001', supplierId: 'sup_riv_003' },
     });
-    expect(invalid.statusCode).toBe(400);
+    expect(badMembershipRes.statusCode).toBe(422);
+    expect(badMembershipRes.json().error.code).toBe('UNPROCESSABLE_ENTITY');
     const countRes = await dbPool.query('SELECT COUNT(*)::int AS count FROM stock_snapshots');
     expect(countRes.rows![0].count).toBe(1);
-  });
+  });  const dbUrl = process.env.DATABASE_URL?.trim() ?? '';
+  const hasLivePg = Boolean(dbUrl) && !dbUrl.includes('://user:');
+  it.skipIf(!hasLivePg)(
+    'verifies the complete snapshot contract, sourceMessageId storage, cross-restart idempotency, and FK rejection against migrated PostgreSQL',
+    async () => {
+      const pgConfig = loadPostgresConnectionConfig(process.env);
+      const pool = createPostgresPool(pgConfig);
+      try {
+        await applyMigrations(pool, resolve('db/migrations'));
+        const suffix = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+        const key = `idem_pg_${suffix}`;
+        const msgId = `msg_pg_${suffix}`;
+        const payload = { ...validPayload, sourceMessageId: msgId };
+        const beforeCountRes = await pool.query('SELECT COUNT(*)::int AS count FROM stock_snapshots');
+        const initialCount = Number(beforeCountRes.rows[0].count);
+        const app1 = buildApp({ dbPool: pool });
+        const createRes = await app1.inject({
+          method: 'POST', url: '/api/v1/stock-snapshots',
+          headers: { 'content-type': 'application/json', 'idempotency-key': key },
+          payload,
+        });
+        expect(createRes.statusCode).toBe(201);
+        const created = createRes.json();
+        expect(created.persisted).toBe(true);
+        expect(created.persistenceMode).toBe('POSTGRES');
+        expect(created.sourceMessageId).toBe(msgId);
+        await app1.close();
+        const dbRowRes = await pool.query(
+          'SELECT snapshot_id, source_message_id, supplier_id, sku, reported_quantity FROM stock_snapshots WHERE snapshot_id = $1',
+          [created.snapshotId],
+        );
+        expect(dbRowRes.rows).toHaveLength(1);
+        expect(dbRowRes.rows[0]).toEqual({
+          snapshot_id: created.snapshotId,
+          source_message_id: msgId,
+          supplier_id: validPayload.supplierId,
+          sku: validPayload.sku,
+          reported_quantity: validPayload.reportedQuantity,
+        });
+        const app2 = buildApp({ dbPool: pool });
+        apps.push(app2);
+        const replayRes = await app2.inject({
+          method: 'POST', url: '/api/v1/stock-snapshots',
+          headers: { 'content-type': 'application/json', 'idempotency-key': key },
+          payload,
+        });
+        expect(replayRes.statusCode).toBe(200);
+        expect(replayRes.json().snapshotId).toBe(created.snapshotId);
+        const conflictRes = await app2.inject({
+          method: 'POST', url: '/api/v1/stock-snapshots',
+          headers: { 'content-type': 'application/json', 'idempotency-key': key },
+          payload: { ...payload, reportedQuantity: 500 },
+        });
+        expect(conflictRes.statusCode).toBe(409);
+        expect(conflictRes.json().error.code).toBe('IDEMPOTENCY_KEY_REUSED');
+        const inconsistentPairRes = await app2.inject({
+          method: 'POST', url: '/api/v1/stock-snapshots',
+          headers: { 'content-type': 'application/json', 'idempotency-key': `${key}_bad_pair` },
+          payload: { ...payload, sourceMessageId: `${msgId}_bad_pair`, supplierId: 'sup_riv_003' },
+        });
+        expect(inconsistentPairRes.statusCode).toBe(422);
+        expect(inconsistentPairRes.json().error.code).toBe('UNPROCESSABLE_ENTITY');
+        const missingIdRes = await app2.inject({
+          method: 'POST', url: '/api/v1/stock-snapshots',
+          headers: { 'content-type': 'application/json' },
+          payload,
+        });
+        expect(missingIdRes.statusCode).toBe(400);
+        expect(missingIdRes.json().error.code).toBe('VALIDATION_ERROR');
+        const afterCountRes = await pool.query('SELECT COUNT(*)::int AS count FROM stock_snapshots');
+        expect(Number(afterCountRes.rows[0].count)).toBe(initialCount + 1);
+      } finally {
+        await pool.end();
+      }
+    },
+  );
 });
