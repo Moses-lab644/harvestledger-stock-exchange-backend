@@ -1,7 +1,7 @@
 import { Pool, PoolConfig } from 'pg';
 import { PostgresConnectionConfig } from '../config/database.js';
 export interface PostgresPoolLike {
-  query(sql: string): Promise<unknown>;
+  query(sql: string, params?: unknown[]): Promise<unknown>;
   end(): Promise<void>;
 }
 export interface CreatePostgresPoolOptions {

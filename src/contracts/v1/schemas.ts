@@ -85,7 +85,7 @@ export const stockSnapshotResponseSchema = {
     submittedAt: { type: 'string', format: 'date-time' },
     status: { type: 'string', enum: ['PENDING_RECEIPT', 'RECONCILED'] },
     persisted: { type: 'boolean' },
-    persistenceMode: { type: 'string', enum: ['CONTRACT_PLACEHOLDER'] },
+    persistenceMode: { type: 'string', enum: ['CONTRACT_PLACEHOLDER', 'POSTGRES'] },
     createdAt: { type: 'string', format: 'date-time' },
   },
 } as const;
@@ -180,7 +180,7 @@ export const warehouseReceiptResponseSchema = {
       },
     },
     persisted: { type: 'boolean' },
-    persistenceMode: { type: 'string', enum: ['CONTRACT_PLACEHOLDER'] },
+    persistenceMode: { type: 'string', enum: ['CONTRACT_PLACEHOLDER', 'POSTGRES'] },
     createdAt: { type: 'string', format: 'date-time' },
   },
 } as const;

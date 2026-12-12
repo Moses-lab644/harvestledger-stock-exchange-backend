@@ -1,4 +1,4 @@
-﻿export interface CreateStockSnapshotRecordInput {
+export interface CreateStockSnapshotRecordInput {
   idempotencyKey?: string;
   sourceMessageId: string;
   sourceVersion: string;
@@ -21,7 +21,7 @@ export interface StoredStockSnapshotRecord {
   submittedAt: string;
   status: 'PENDING_RECEIPT' | 'RECONCILED';
   persisted: boolean;
-  persistenceMode: 'CONTRACT_PLACEHOLDER';
+  persistenceMode: 'CONTRACT_PLACEHOLDER' | 'POSTGRES';
   createdAt: string;
 }
 export interface CreateWarehouseReceiptRecordInput {
@@ -55,7 +55,7 @@ export interface StoredWarehouseReceiptRecord {
     status: 'MATCHED' | 'DISCREPANCY_SHORTAGE' | 'DISCREPANCY_OVERAGE';
   };
   persisted: boolean;
-  persistenceMode: 'CONTRACT_PLACEHOLDER';
+  persistenceMode: 'CONTRACT_PLACEHOLDER' | 'POSTGRES';
   createdAt: string;
 }
 /**
@@ -64,6 +64,7 @@ export interface StoredWarehouseReceiptRecord {
  */
 export interface StockSnapshotRepository {
   saveSnapshot(input: CreateStockSnapshotRecordInput): Promise<StoredStockSnapshotRecord>;
+  saveSnapshotIdempotent?(input: CreateStockSnapshotRecordInput): Promise<{ record: StoredStockSnapshotRecord; replayed: boolean }>;
 }
 /**
  * PostgreSQL-oriented persistence boundary for transactional receipt intake,
@@ -128,4 +129,95 @@ export class PlaceholderExchangePersistence implements ExchangePersistenceBounda
       };
     },
   };
+}
+import { randomUUID } from 'node:crypto';
+import { ConflictAppError, IdempotencyKeyReusedAppError, UnprocessableDomainAppError } from '../errors/app-error.js';
+import { fingerprintPayload } from '../services/idempotency.js';
+import { PostgresPoolLike } from './postgres-pool.js';
+interface SqlClientLike {
+  query(sql: string, params?: unknown[]): Promise<{ rows?: Record<string, unknown>[] }>;
+  release?: () => void;
+}
+interface ConnectablePoolLike extends PostgresPoolLike {
+  connect?: () => Promise<SqlClientLike>;
+}
+const SNAPSHOT_ENDPOINT = 'POST /api/v1/stock-snapshots';
+export class PostgresExchangePersistence implements ExchangePersistenceBoundary {
+  readonly snapshots: StockSnapshotRepository;
+  readonly receipts: WarehouseReceiptRepository;
+  constructor(private readonly pool: ConnectablePoolLike) {
+    this.snapshots = {
+      saveSnapshot: async (input) => (await this.persistSnapshot(input)).record,
+      saveSnapshotIdempotent: async (input) => this.persistSnapshot(input),
+    };
+    this.receipts = new PlaceholderExchangePersistence().receipts;
+  }
+  private async persistSnapshot(input: CreateStockSnapshotRecordInput): Promise<{ record: StoredStockSnapshotRecord; replayed: boolean }> {
+    const idempotencyKey = input.idempotencyKey?.trim();
+    const fingerprint = fingerprintPayload({ ...input, idempotencyKey: undefined });
+    const client: SqlClientLike = this.pool.connect
+      ? await this.pool.connect()
+      : { query: (sql, params) => this.pool.query(sql, params) as Promise<{ rows?: Record<string, unknown>[] }> };
+    try {
+      await client.query('BEGIN');
+      if (idempotencyKey) {
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`${SNAPSHOT_ENDPOINT}:${idempotencyKey}`]);
+        const existingRes = await client.query(
+          'SELECT endpoint, request_fingerprint, response_body FROM idempotency_records WHERE idempotency_key = $1 FOR UPDATE',
+          [idempotencyKey],
+        );
+        const existing = existingRes.rows?.[0];
+        if (existing) {
+          if (existing.endpoint !== SNAPSHOT_ENDPOINT || String(existing.request_fingerprint).trim() !== fingerprint) {
+            throw new IdempotencyKeyReusedAppError(`Idempotency key reused with a different payload on ${SNAPSHOT_ENDPOINT}`);
+          }
+          await client.query('COMMIT');
+          const stored = typeof existing.response_body === 'string'
+            ? (JSON.parse(existing.response_body) as StoredStockSnapshotRecord)
+            : (existing.response_body as StoredStockSnapshotRecord);
+          return { record: stored, replayed: true };
+        }
+      }
+      const snapshotId = `snap_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+      const ins = await client.query(
+        `INSERT INTO stock_snapshots (snapshot_id, supplier_id, sku, source_message_id, source_version, warehouse_id, unit, reported_quantity, submitted_at, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz, 'PENDING_RECEIPT')
+         RETURNING snapshot_id, supplier_id, sku, source_message_id, source_version, warehouse_id, unit, reported_quantity, submitted_at, status, created_at`,
+        [snapshotId, input.supplierId, input.sku, input.sourceMessageId, input.sourceVersion, input.warehouseId, input.unit, input.reportedQuantity, input.submittedAt],
+      );
+      const row = ins.rows?.[0];
+      if (!row) throw new Error('Failed to insert stock_snapshots row');
+      const record: StoredStockSnapshotRecord = {
+        snapshotId: String(row.snapshot_id),
+        sourceMessageId: String(row.source_message_id),
+        sourceVersion: String(row.source_version),
+        supplierId: String(row.supplier_id),
+        warehouseId: String(row.warehouse_id),
+        sku: String(row.sku),
+        unit: String(row.unit),
+        reportedQuantity: Number(row.reported_quantity),
+        submittedAt: row.submitted_at instanceof Date ? row.submitted_at.toISOString() : String(row.submitted_at),
+        status: row.status as 'PENDING_RECEIPT' | 'RECONCILED',
+        persisted: true,
+        persistenceMode: 'POSTGRES',
+        createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+      };
+      if (idempotencyKey) {
+        await client.query(
+          'INSERT INTO idempotency_records (idempotency_key, endpoint, request_fingerprint, response_status, response_body, resource_id) VALUES ($1, $2, $3, 201, $4::jsonb, $5)',
+          [idempotencyKey, SNAPSHOT_ENDPOINT, fingerprint, JSON.stringify(record), record.snapshotId],
+        );
+      }
+      await client.query('COMMIT');
+      return { record, replayed: false };
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      const pgErr = err as { code?: string; constraint?: string };
+      if (pgErr?.code === '23505') throw new ConflictAppError('A stock snapshot with this sourceMessageId already exists for the supplier', pgErr.constraint);
+      if (pgErr?.code === '23503') throw new UnprocessableDomainAppError('Unknown supplierId, warehouseId, sku, or unauthorized supplier-product pairing', pgErr.constraint);
+      throw err;
+    } finally {
+      client.release?.();
+    }
+  }
 }

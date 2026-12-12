@@ -28,6 +28,12 @@ export class ExchangeApplicationService {
     if (!key) {
       throw new ValidationAppError('Idempotency-Key header is required');
     }
+    if (this.persistence.snapshots.saveSnapshotIdempotent) {
+      return this.persistence.snapshots.saveSnapshotIdempotent({
+        ...command,
+        idempotencyKey: key,
+      });
+    }
     const fingerprint = fingerprintPayload({ ...command, idempotencyKey: undefined });
     const { result, replayed } = await this.snapshotKeys.execute('stock-snapshots', key, fingerprint, () =>
       this.persistence.snapshots.saveSnapshot(command),

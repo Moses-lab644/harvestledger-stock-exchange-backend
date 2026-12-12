@@ -7,6 +7,7 @@ import { safeRouteLabel, withSafeRequestSerializer } from './errors/safe-logging
 import {
   ExchangePersistenceBoundary,
   PlaceholderExchangePersistence,
+  PostgresExchangePersistence,
 } from './persistence/exchange-repository.js';
 import {
   CreatePostgresPoolOptions,
@@ -46,7 +47,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     (resolvedConfig.database
       ? createPostgresPool(resolvedConfig.database, poolOptions)
       : undefined);
-  const resolvedPersistence = persistence ?? new PlaceholderExchangePersistence();
+  const resolvedPersistence = persistence ?? (managedPool ? new PostgresExchangePersistence(managedPool) : new PlaceholderExchangePersistence());
   const resolvedReadinessProbe =
     readinessProbe ??
     (managedPool
