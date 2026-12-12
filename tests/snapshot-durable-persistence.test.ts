@@ -41,7 +41,23 @@ const livePgUrl = await resolveReachablePostgresUrl();const validPayload = {
 const apps: FastifyInstance[] = [];
 afterEach(async () => { while (apps.length > 0) await apps.pop()!.close(); });
 describe('Durable stock snapshot persistence and cross-process idempotency against migrated PostgreSQL', () => {
-  it.skipIf(!livePgUrl)(
+  it('refuses to accept stock snapshots when durable PostgreSQL persistence is not configured (503 DEPENDENCY_UNAVAILABLE)', async () => {
+    const unconfiguredApp = buildApp({ config: { port: 3000, host: '0.0.0.0' } });
+    apps.push(unconfiguredApp);
+    const res = await unconfiguredApp.inject({
+      method: 'POST',
+      url: '/api/v1/stock-snapshots',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'idem_unconfigured_001' },
+      payload: validPayload,
+    });
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toEqual({
+      error: {
+        code: 'DEPENDENCY_UNAVAILABLE',
+        message: 'Service dependency unavailable',
+      },
+    });
+  });  it.skipIf(!livePgUrl)(
     'stores accepted snapshot with sourceMessageId, enforces cross-restart idempotency, and rejects inconsistent supplier-product identity in PostgreSQL',
     async () => {
       const pgConfig = loadPostgresConnectionConfig({ DATABASE_URL: livePgUrl! });

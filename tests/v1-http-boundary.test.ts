@@ -1,4 +1,4 @@
-﻿import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll } from 'vitest';
 import { buildApp } from '../src/app.js';
 describe('HTTP Boundary, Fault Regression & Versioning Behaviour (/api/v1)', () => {
   const app = buildApp();
@@ -26,28 +26,19 @@ describe('HTTP Boundary, Fault Regression & Versioning Behaviour (/api/v1)', () 
   afterAll(async () => {
     await app.close();
   });
-  it('accepts valid synthetic POST /api/v1/stock-snapshots and returns complete placeholder shape', async () => {
+  it('fails safely with 503 DEPENDENCY_UNAVAILABLE on POST /api/v1/stock-snapshots when durable PostgreSQL storage is unconfigured', async () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/v1/stock-snapshots',
       headers: { 'idempotency-key': 'idem_gvp_20261209_001' },
       payload: validSnapshotPayload,
     });
-    expect(res.statusCode).toBe(201);
+    expect(res.statusCode).toBe(503);
     expect(res.json()).toEqual({
-      snapshotId: 'snap_placeholder_msg_gvp_20261209_001',
-      sourceMessageId: 'msg_gvp_20261209_001',
-      sourceVersion: '1.0',
-      supplierId: 'sup_gvp_001',
-      warehouseId: 'wh_ndc_014',
-      sku: 'sku_tomato_roma_crate',
-      unit: 'crates',
-      reportedQuantity: 240,
-      submittedAt: '2026-12-09T06:30:00Z',
-      status: 'PENDING_RECEIPT',
-      persisted: false,
-      persistenceMode: 'CONTRACT_PLACEHOLDER',
-      createdAt: '2026-12-09T06:30:02Z',
+      error: {
+        code: 'DEPENDENCY_UNAVAILABLE',
+        message: 'Service dependency unavailable',
+      },
     });
   });
   it('accepts valid synthetic POST /api/v1/warehouse-receipts and returns complete receipt + reconciliation shape', async () => {

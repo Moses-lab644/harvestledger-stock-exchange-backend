@@ -1,4 +1,5 @@
-﻿import { describe, it, expect, afterAll } from 'vitest';
+import { buildApp } from '../src/app.js';
+import { describe, it, expect, afterAll } from 'vitest';
 import Fastify from 'fastify';
 import {
   API_V1_PREFIX,
@@ -75,7 +76,9 @@ describe('API v1 Fastify JSON Schema Contract', () => {
     await app.close();
   });
   it('accepts a valid POST /api/v1/stock-snapshots payload with sourceVersion and serializes 201', async () => {
-    const res = await app.inject({
+    const schemaApp = buildApp({ persistence: { snapshots: { async saveSnapshot(input) { return { snapshotId: 'snap_schema_001', sourceMessageId: input.sourceMessageId, sourceVersion: input.sourceVersion, supplierId: input.supplierId, warehouseId: input.warehouseId, sku: input.sku, unit: input.unit, reportedQuantity: input.reportedQuantity, submittedAt: input.submittedAt, status: 'PENDING_RECEIPT', persisted: true, persistenceMode: 'POSTGRES', createdAt: '2026-12-09T06:30:02Z' }; } }, receipts: { async saveReceiptWithReconciliation() { throw new Error('unused'); } } } });
+    try {
+    const res = await schemaApp.inject({
       method: 'POST',
       url: '/api/v1/stock-snapshots',
       headers: { 'idempotency-key': 'idem_gvp_20261209_001' },
@@ -92,6 +95,7 @@ describe('API v1 Fastify JSON Schema Contract', () => {
     });
     expect(res.statusCode).toBe(201);
     expect(res.json().sourceVersion).toBe('1.0');
+    } finally { await schemaApp.close(); }
   });
   it('rejects stock snapshots missing sourceVersion or Idempotency-Key with 400 error envelope', async () => {
     const missingSourceVersion = await app.inject({

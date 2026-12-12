@@ -100,6 +100,7 @@ export const createStockSnapshotRouteSchema = {
     409: errorResponseSchema,
     415: errorResponseSchema,
     422: errorResponseSchema,
+    503: errorResponseSchema,
   },
 } as const;
 export const createWarehouseReceiptBodySchema = {
@@ -195,5 +196,6 @@ export const createWarehouseReceiptRouteSchema = {
     409: errorResponseSchema,
     415: errorResponseSchema,
     422: errorResponseSchema,
+    503: errorResponseSchema,
   },
 } as const;

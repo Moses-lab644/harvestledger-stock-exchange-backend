@@ -85,22 +85,15 @@ export interface ExchangePersistenceBoundary {
  */
 export class PlaceholderExchangePersistence implements ExchangePersistenceBoundary {
   readonly snapshots: StockSnapshotRepository = {
-    async saveSnapshot(input) {
-      return {
-        snapshotId: `snap_placeholder_${input.sourceMessageId}`,
-        sourceMessageId: input.sourceMessageId,
-        sourceVersion: input.sourceVersion,
-        supplierId: input.supplierId,
-        warehouseId: input.warehouseId,
-        sku: input.sku,
-        unit: input.unit,
-        reportedQuantity: input.reportedQuantity,
-        submittedAt: input.submittedAt,
-        status: 'PENDING_RECEIPT',
-        persisted: false,
-        persistenceMode: 'CONTRACT_PLACEHOLDER',
-        createdAt: '2026-12-09T06:30:02Z',
-      };
+    async saveSnapshot() {
+      throw new DependencyUnavailableAppError(
+        'Durable PostgreSQL persistence is required to accept stock snapshots',
+      );
+    },
+    async saveSnapshotIdempotent() {
+      throw new DependencyUnavailableAppError(
+        'Durable PostgreSQL persistence is required to accept stock snapshots',
+      );
     },
   };
   readonly receipts: WarehouseReceiptRepository = {
@@ -131,7 +124,7 @@ export class PlaceholderExchangePersistence implements ExchangePersistenceBounda
   };
 }
 import { randomUUID } from 'node:crypto';
-import { ConflictAppError, IdempotencyKeyReusedAppError, UnprocessableDomainAppError } from '../errors/app-error.js';
+import { ConflictAppError, DependencyUnavailableAppError, IdempotencyKeyReusedAppError, UnprocessableDomainAppError } from '../errors/app-error.js';
 import { fingerprintPayload } from '../services/idempotency.js';
 import { PostgresPoolLike } from './postgres-pool.js';
 interface SqlClientLike {
