@@ -28,3 +28,12 @@ The root `.gitignore` is committed and ignores dependencies, build output, envir
 `tests/repo-hygiene.test.ts` checks the rules, that the example exceptions come after the
 patterns they except, that `.env.example` holds no connection string, and that `.gitignore` is tracked.
 `.env.example` lists variable names only, such as `DATABASE_URL`, never real values.
+## Run and test
+Full steps are in [docs/local-setup.md](../local-setup.md). In short:
+```bash
+cp .env.example .env     # then set DATABASE_URL (name only here; use your own local value)
+npm install
+npm run dev              # starts the API; GET /api/v1/health shows readiness
+npm test                 # database tests are skipped unless DATABASE_URL and TEST_DB_RESET are set
+```
+Settings used: `DATABASE_URL` (required), `PORT`, `HOST`, `PGSSLMODE`, `NODE_ENV`.

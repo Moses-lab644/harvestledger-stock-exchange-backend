@@ -1,9 +1,11 @@
-﻿# HarvestLedger Supplier Stock Exchange
+# HarvestLedger Supplier Stock Exchange
 Backend service baseline for the HarvestLedger Supplier Stock Exchange, built with TypeScript, Node.js, Fastify, PostgreSQL (`pg`), and Vitest.
 ## Requirements
-- Node.js 20 or later
+- Node.js 20.12 or later (needed to load `.env`; see `engines` in `package.json`)
 - npm
 - PostgreSQL (optional for this baseline; reserved for upcoming database tasks)
+Full setup guide, including the PostgreSQL steps and test modes: [docs/local-setup.md](docs/local-setup.md).
+
 ## Installation
     npm install
 ## Local Configuration & Environment Variables
@@ -17,7 +19,7 @@ On Node.js `>= 20.12`, `loadEnvFileIfPresent()` (`src/env-file.ts`) automaticall
 - `DATABASE_URL` *(Active validation)*: Required PostgreSQL connection string validated at startup by `loadDatabaseConfig()` (`src/config/database.ts`) before listening (no database connection is opened on startup). `.env.example` leaves `DATABASE_URL=` blank so no connection string or credentials are committed; supply real credentials only in your local `.env` or shell environment.
 ## Development Startup
     npm run dev
-Starts the Fastify server in watch mode via `tsx watch src/server.ts` on `http://0.0.0` by default.
+Starts the Fastify server in watch mode via `tsx watch src/server.ts` on port 3000 by default (`http://localhost:3000`). It needs `DATABASE_URL` set; see the guide above.
 ## Health Check
 Verify the running process with:
     GET http://localhost:3000/health
@@ -60,7 +62,7 @@ Expected response (`HTTP 200 OK`):
 
 - [API v1 Integration Contract](docs/api/v1-integration-contract.md): Specifies /api/v1 endpoints for supplier stock snapshots and warehouse receipts, required sourceMessageId and Idempotency-Key headers, and transport retry vs. duplicate message deduplication rules.
 
-- [Traceable Reconciliation Data Model](docs/architecture/reconciliation-data-model.md): Defines relational entities (supplier_stock_snapshots, warehouse_receipts, econciliation_results, idempotency_records), sender/timestamp traceability fields, and integrity constraints.
+- [Traceable Reconciliation Data Model](docs/architecture/reconciliation-data-model.md): Defines relational entities (supplier_stock_snapshots, warehouse_receipts, reconciliation_results, idempotency_records), sender/timestamp traceability fields, and integrity constraints.
 
 - [Duplicate-Receipt Protection Design](docs/architecture/duplicate-receipt-protection.md): Defends database-backed uniqueness and idempotency over application-only checks with repeatable concurrency verification.
 
@@ -68,17 +70,9 @@ Expected response (`HTTP 200 OK`):
 
 - [Stock-Exchange Relational Model & Schema Decision](docs/architecture/stock-exchange-relational-model.md): Defines the conceptual ER model, authoritative inventory ledger effects, relational keys/constraints, SQL DDL examples, and end-to-end shipment trace.
 
-- [PostgreSQL Migration Workflow](docs/database/migrations.md): Documents 
-pm run db:migrate, 
-pm run db:status, schema_migrations tracking, and the append-only migration ordering rule.
+- [PostgreSQL Migration Workflow](docs/database/migrations.md): Documents `npm run db:migrate`, `npm run db:status`, schema_migrations tracking, and the append-only migration ordering rule.
 
 - [Inventory Effects & Reconciliation Representation](docs/architecture/inventory-effects-and-reconciliation.md): Documents separate inventory ledger effects, reconciliation outcomes, and explicit processing-state evidence.
-
-- [Inventory Effects & Reconciliation Representation](docs/architecture/inventory-effects-and-reconciliation.md): Documents separate inventory ledger effects, reconciliation outcomes, and explicit processing-state evidence.
-
-- [Inventory Effects & Reconciliation Representation](docs/architecture/inventory-effects-and-reconciliation.md): Documents separate inventory ledger effects, reconciliation outcomes, and explicit processing-state evidence.
-
-- [Integrity Constraints & Operational Query Tuning](docs/database/integrity-and-query-tuning.md): Documents uniqueness/timestamp invariants, targeted operational indexes, fault diagnosis with query plans, and database vs. application duplicate policy.
 
 - [Integrity Constraints & Operational Query Tuning](docs/database/integrity-and-query-tuning.md): Documents uniqueness/timestamp invariants, targeted operational indexes, fault diagnosis with query plans, and database vs. application duplicate policy.
 
@@ -100,7 +94,5 @@ pm run db:status, schema_migrations tracking, and the append-only migration orde
 - [Fastify Application Composition Structure](docs/architecture/fastify-composition-structure.md): Documents the composition root, startup entry point, module dependency flow, and service/repository ownership for future snapshot and receipt workflows.
 
 - [Versioned Health & Discovery API Contract](docs/api/v1-health-and-readiness.md): Defines /api/v1/health and /api/v1 schemas, x-request-id correlation, structured request logging, and liveness vs. honest HTTP-only readiness semantics.
-
-- [Centralized Safe HTTP Error Handling](docs/architecture/centralized-error-handling.md): Defines the AppError hierarchy, global Fastify error/not-found handling, secret redaction, x-request-id correlation, and the client stability vs. operator diagnostics trade-off.
 
 - [Centralized Safe HTTP Error Handling](docs/architecture/centralized-error-handling.md): Defines the AppError hierarchy, global Fastify error/not-found handling, secret redaction, x-request-id correlation, and the client stability vs. operator diagnostics trade-off.
