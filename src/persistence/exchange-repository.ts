@@ -215,6 +215,7 @@ export class PostgresExchangePersistence implements ExchangePersistenceBoundary 
       const pgErr = err as { code?: string; constraint?: string };
       if (pgErr?.code === '23505') throw new ConflictAppError('A stock snapshot with this sourceMessageId already exists for the supplier', pgErr.constraint);
       if (pgErr?.code === '23503') throw new UnprocessableDomainAppError('Unknown supplierId, warehouseId, sku, or unauthorized supplier-product pairing', pgErr.constraint);
+      if (pgErr?.code === '22003') throw new UnprocessableDomainAppError('Numeric quantity exceeds storage column range', pgErr.constraint);
       throw err;
     } finally {
       client.release?.();

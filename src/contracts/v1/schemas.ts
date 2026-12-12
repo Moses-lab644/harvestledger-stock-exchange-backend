@@ -11,7 +11,7 @@ export const idempotencyHeadersSchema = {
       type: 'string',
       minLength: 1,
       maxLength: 128,
-      pattern: IDEMPOTENCY_KEY_PATTERN,
+      pattern: NON_BLANK_PATTERN,
     },
   },
 } as const;
@@ -51,7 +51,7 @@ export const createStockSnapshotBodySchema = {
     warehouseId: { type: 'string', minLength: 1, maxLength: 64, pattern: IDENTIFIER_PATTERN },
     sku: { type: 'string', minLength: 1, maxLength: 64, pattern: IDENTIFIER_PATTERN },
     unit: { type: 'string', minLength: 1, maxLength: 32, pattern: NON_BLANK_PATTERN },
-    reportedQuantity: { type: 'integer', minimum: 0, maximum: MAX_REPORTED_QUANTITY },
+    reportedQuantity: { type: 'integer', minimum: 0 },
     submittedAt: { type: 'string', format: 'date-time' },
   },
 } as const;

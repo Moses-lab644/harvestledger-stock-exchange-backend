@@ -168,7 +168,8 @@ describe('Durable stock snapshot persistence and cross-process idempotency', () 
         const payload = { ...validPayload, sourceMessageId: msgId };
         const beforeCountRes = await pool.query('SELECT COUNT(*)::int AS count FROM stock_snapshots');
         const initialCount = Number(beforeCountRes.rows[0].count);
-        const app1 = buildApp({ dbPool: pool });
+        const sharedAppPool = { query: pool.query.bind(pool), connect: pool.connect.bind(pool), end: async () => {} };
+        const app1 = buildApp({ dbPool: sharedAppPool });
         const createRes = await app1.inject({
           method: 'POST', url: '/api/v1/stock-snapshots',
           headers: { 'content-type': 'application/json', 'idempotency-key': key },
@@ -192,7 +193,7 @@ describe('Durable stock snapshot persistence and cross-process idempotency', () 
           sku: validPayload.sku,
           reported_quantity: validPayload.reportedQuantity,
         });
-        const app2 = buildApp({ dbPool: pool });
+        const app2 = buildApp({ dbPool: sharedAppPool });
         apps.push(app2);
         const replayRes = await app2.inject({
           method: 'POST', url: '/api/v1/stock-snapshots',

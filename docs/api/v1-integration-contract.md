@@ -1,4 +1,4 @@
-﻿# API v1 Integration Contract: Stock Snapshots & Warehouse Receipts
+# API v1 Integration Contract: Stock Snapshots & Warehouse Receipts
 ## 1. Versioning & Compatibility Decision (`/api/v1`)
 - **URL Prefix:** All v1 integration endpoints live under **`/api/v1`** (`POST /api/v1/stock-snapshots`, `POST /api/v1/warehouse-receipts`).
 - **Canonical Schema Source:** Fastify-compatible JSON Schemas live in `src/contracts/v1/schemas.ts`.
@@ -44,9 +44,9 @@ Requests are validated at the HTTP boundary before the service or persistence la
 |---|---|
 | `sourceMessageId`, `supplierId`, `warehouseId`, `sku` | 1 to 128 / 64 characters, letters, digits, `.`, `_`, `:`, `-`, starting with a letter or digit |
 | `sourceVersion`, `unit` | non-blank text within the length limit |
-| `reportedQuantity` | integer from 0 to 2147483647 |
+| `reportedQuantity` | integer >= 0 (no upper bound in `/api/v1` per backward-compatibility policy; narrowing bounds is reserved for `/api/v2`) |
 | `submittedAt` | RFC 3339 date-time |
-| `Idempotency-Key` header | required, 1 to 128 characters, same character rules as the identifiers |
+| `Idempotency-Key` header | required, 1 to 128 non-blank characters (preserves existing `/api/v1` client key formats across snapshots and warehouse receipts) |
 
 Outcomes:
 - First use of a key: `201 Created`. The accepted snapshot carries its `sourceMessageId`, so diagnostics can trace the original submission.

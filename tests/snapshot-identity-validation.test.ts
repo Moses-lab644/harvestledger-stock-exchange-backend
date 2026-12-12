@@ -88,7 +88,6 @@ describe('Snapshot identity validation at the /api/v1 boundary', () => {
     ['reportedQuantity', -1],
     ['reportedQuantity', 1.5],
     ['reportedQuantity', '240'],
-    ['reportedQuantity', 2147483648],
     ['reportedQuantity', null],
     ['submittedAt', 'yesterday'],
     ['submittedAt', '2026-12-09'],
@@ -102,8 +101,7 @@ describe('Snapshot identity validation at the /api/v1 boundary', () => {
   });
   it.each([
     ['empty', ''],
-    ['with a space', 'bad key'],
-    ['starting with a dash', '-bad'],
+    ['whitespace only', '   '],
     ['too long', 'k'.repeat(129)],
   ])('rejects an Idempotency-Key that is %s', async (_label, key) => {
     const { saveSnapshot, post } = createHarness();
@@ -148,5 +146,19 @@ describe('Snapshot identity validation at the /api/v1 boundary', () => {
     expect((await post(validBody)).statusCode).toBe(500);
     expect((await post(validBody)).statusCode).toBe(201);
     expect(saveSnapshot).toHaveBeenCalledTimes(2);
+  });
+  it('preserves /api/v1 backward compatibility for large quantities (> 2147483647) and legacy non-blank Idempotency-Key characters', async () => {
+    const { saveSnapshot, post } = createHarness();
+    const res = await post(
+      { ...validBody, reportedQuantity: 2147483648 },
+      { 'idempotency-key': '-legacy/key with-chars:01' },
+    );
+    expect(res.statusCode).toBe(201);
+    expect(saveSnapshot).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reportedQuantity: 2147483648,
+        idempotencyKey: '-legacy/key with-chars:01',
+      }),
+    );
   });
 });
