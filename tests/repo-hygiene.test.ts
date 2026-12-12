@@ -1,6 +1,7 @@
-﻿import { describe, it, expect } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { ConfigError, loadDatabaseConfig } from '../src/config/database.js';
 describe('Repository Hygiene, Environment Template & Tooling Baseline', () => {
   const rootDir = process.cwd();
@@ -44,5 +45,23 @@ describe('Repository Hygiene, Environment Template & Tooling Baseline', () => {
     expect(pkg.dependencies.pg).toBeTruthy();
     expect(pkg.devDependencies.typescript).toBeTruthy();
     expect(pkg.devDependencies.vitest).toBeTruthy();
+  });
+  it('keeps example env files trackable: exceptions come after the patterns they except, and build/editor artifacts are ignored', async () => {
+    const rules = (await readFile(resolve(rootDir, '.gitignore'), 'utf8'))
+      .split(/\r?\n/)
+      .map((line) => line.trim());
+    const at = (rule: string) => rules.indexOf(rule);
+    expect(at('.env.*')).toBeGreaterThan(-1);
+    for (const keep of ['!.env.example', '!.env.sample', '!.env.template']) {
+      expect(at(keep)).toBeGreaterThan(at('.env.*'));
+    }
+    for (const rule of ['build/', '.idea/', '*.tsbuildinfo', 'Thumbs.db']) {
+      expect(rules).toContain(rule);
+    }
+  });
+  const insideGit = spawnSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: rootDir }).status === 0;
+  it.skipIf(!insideGit)('has the root .gitignore tracked by Git', () => {
+    const tracked = spawnSync('git', ['ls-files', '--error-unmatch', '.gitignore'], { cwd: rootDir });
+    expect(tracked.status).toBe(0);
   });
 });
