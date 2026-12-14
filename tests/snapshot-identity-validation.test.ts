@@ -34,7 +34,7 @@ function createHarness() {
       unit: input.unit,
       reportedQuantity: input.reportedQuantity,
       submittedAt: input.submittedAt,
-      status: 'PENDING_RECEIPT',
+      status: 'ACCEPTED_FOR_USE',
       persisted: false,
       persistenceMode: 'CONTRACT_PLACEHOLDER',
       createdAt: '2026-12-09T11:00:05Z',

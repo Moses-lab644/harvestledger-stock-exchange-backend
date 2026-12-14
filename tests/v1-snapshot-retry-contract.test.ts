@@ -116,7 +116,7 @@ describe('v1 Stock Snapshot Retry Safety, Timeout Recovery & Contract Verificati
             unit: input.unit,
             reportedQuantity: input.reportedQuantity,
             submittedAt: input.submittedAt,
-            status: 'PENDING_RECEIPT',
+            status: 'ACCEPTED_FOR_USE',
             persisted: true,
             persistenceMode: 'POSTGRES',
             createdAt: '2026-12-14T09:00:01Z',
@@ -135,7 +135,7 @@ describe('v1 Stock Snapshot Retry Safety, Timeout Recovery & Contract Verificati
     });
     expect(first.replayed).toBe(false);
     expect(first.record.snapshotId).toBe('snap_unit_1');
-    expect(first.record.status).toBe('PENDING_RECEIPT');
+    expect(first.record.status).toBe('ACCEPTED_FOR_USE');
     expect(saveCalls).toBe(1);
     const retry = await service.acceptStockSnapshot({
       ...fixture.validPayload,
@@ -251,7 +251,7 @@ describe('v1 Stock Snapshot Retry Safety, Timeout Recovery & Contract Verificati
           warehouseId: 'wh_ndc_014',
           sku: 'sku_tomato_roma_crate',
           reportedQuantity: 240,
-          status: 'PENDING_RECEIPT',
+          status: 'ACCEPTED_FOR_USE',
           persisted: true,
           persistenceMode: 'POSTGRES',
         });

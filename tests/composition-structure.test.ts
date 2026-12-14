@@ -1,4 +1,4 @@
-﻿import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { buildApp } from '../src/app.js';
@@ -12,6 +12,7 @@ describe('Fastify Composition Structure & Layer Separation', () => {
       environment: 'development',
       host: '0.0.0.0',
       port: 3000,
+      snapshotPolicy: { maxAgeMinutes: 1440 },
     });
     const valid = loadAppConfig(
       {
@@ -78,7 +79,7 @@ describe('Fastify Composition Structure & Layer Separation', () => {
       unit: 'crates',
       reportedQuantity: 240,
       submittedAt: '2026-12-09T06:30:00Z',
-      status: 'PENDING_RECEIPT',
+      status: 'ACCEPTED_FOR_USE',
       persisted: false,
       persistenceMode: 'CONTRACT_PLACEHOLDER',
       createdAt: '2026-12-09T06:30:02Z',

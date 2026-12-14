@@ -1,8 +1,11 @@
+import { DEFAULT_SNAPSHOT_MAX_AGE_MINUTES, SnapshotQualityPolicyConfig } from '../config/app-config.js';
 import { DependencyUnavailableAppError, NotFoundAppError, ValidationAppError } from '../errors/app-error.js';
 import {
   CreateStockSnapshotRecordInput,
   CreateWarehouseReceiptRecordInput,
   ExchangePersistenceBoundary,
+  SnapshotProcessingStatus,
+  SnapshotQualityReasonCode,
   StoredStockSnapshotRecord,
   StoredWarehouseReceiptRecord,
 } from '../persistence/exchange-repository.js';
@@ -11,23 +14,77 @@ export interface AcceptedStockSnapshot {
   record: StoredStockSnapshotRecord;
   replayed: boolean;
 }
+export interface ExchangeServiceOptions {
+  snapshotPolicy?: SnapshotQualityPolicyConfig;
+  now?: () => Date;
+}
+export interface SnapshotQualityAssessment {
+  status: SnapshotProcessingStatus;
+  qualityReasonCode: SnapshotQualityReasonCode;
+  qualityAssessedAt: string;
+}
 export class ExchangeApplicationService {
   private readonly snapshotKeys = new InMemoryIdempotencyRegistry<StoredStockSnapshotRecord>();
-  constructor(private readonly persistence: ExchangePersistenceBoundary) {}
+  private readonly maxSnapshotAgeMinutes: number;
+  private readonly now: () => Date;
+  constructor(
+    private readonly persistence: ExchangePersistenceBoundary,
+    options: ExchangeServiceOptions = {},
+  ) {
+    this.maxSnapshotAgeMinutes =
+      options.snapshotPolicy?.maxAgeMinutes ?? DEFAULT_SNAPSHOT_MAX_AGE_MINUTES;
+    this.now = options.now ?? (() => new Date());
+  }
+  assessSnapshotQuality(command: CreateStockSnapshotRecordInput): SnapshotQualityAssessment {
+    const assessedAt = this.now();
+    const submittedMs = Date.parse(command.submittedAt);
+    const effectiveAssessedDate =
+      Number.isFinite(submittedMs) && assessedAt.getTime() < submittedMs
+        ? new Date(submittedMs)
+        : assessedAt;
+    const qualityAssessedAt = effectiveAssessedDate.toISOString();
+    if (command.reportedQuantity === 0) {
+      return {
+        status: 'ACCEPTED_REVIEW_REQUIRED',
+        qualityReasonCode: 'ZERO_REPORTED_QUANTITY',
+        qualityAssessedAt,
+      };
+    }
+    if (
+      Number.isFinite(submittedMs) &&
+      effectiveAssessedDate.getTime() - submittedMs > this.maxSnapshotAgeMinutes * 60_000
+    ) {
+      return {
+        status: 'ACCEPTED_REVIEW_REQUIRED',
+        qualityReasonCode: 'STALE_SNAPSHOT_SUBMISSION',
+        qualityAssessedAt,
+      };
+    }
+    return {
+      status: 'ACCEPTED_FOR_USE',
+      qualityReasonCode: 'WITHIN_STALE_THRESHOLD',
+      qualityAssessedAt,
+    };
+  }
   async acceptStockSnapshot(command: CreateStockSnapshotRecordInput): Promise<AcceptedStockSnapshot> {
     const key = command.idempotencyKey?.trim();
     if (!key) {
       throw new ValidationAppError('Idempotency-Key header is required');
     }
+    const assessment = this.assessSnapshotQuality(command);
+    const enrichedCommand: CreateStockSnapshotRecordInput = {
+      ...command,
+      idempotencyKey: key,
+      status: command.status ?? assessment.status,
+      qualityReasonCode: command.qualityReasonCode ?? assessment.qualityReasonCode,
+      qualityAssessedAt: command.qualityAssessedAt ?? assessment.qualityAssessedAt,
+    };
     if (this.persistence.snapshots.saveSnapshotIdempotent) {
-      return this.persistence.snapshots.saveSnapshotIdempotent({
-        ...command,
-        idempotencyKey: key,
-      });
+      return this.persistence.snapshots.saveSnapshotIdempotent(enrichedCommand);
     }
     const fingerprint = fingerprintPayload({ ...command, idempotencyKey: undefined });
     const { result, replayed } = await this.snapshotKeys.execute('stock-snapshots', key, fingerprint, () =>
-      this.persistence.snapshots.saveSnapshot(command),
+      this.persistence.snapshots.saveSnapshot(enrichedCommand),
     );
     return { record: result, replayed };
   }

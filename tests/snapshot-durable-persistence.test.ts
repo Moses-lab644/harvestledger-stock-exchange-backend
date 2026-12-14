@@ -231,6 +231,8 @@ describe('Durable stock snapshot persistence and cross-process idempotency again
         )) as { rows: Array<{ column_name: string }> };
         expect(colsRes.rows.map((r) => r.column_name)).toEqual([
           'created_at',
+          'quality_assessed_at',
+      'quality_reason_code',
           'reported_quantity',
           'sku',
           'snapshot_id',

@@ -99,7 +99,7 @@ describe('Stock snapshot ingestion workflow state table & failure diagnostics (/
           supplierId: validSnapshot.supplierId,
           sku: validSnapshot.sku,
           reportedQuantity: validSnapshot.reportedQuantity,
-          status: 'PENDING_RECEIPT',
+          status: 'ACCEPTED_FOR_USE',
           persisted: true,
           persistenceMode: 'POSTGRES',
         });

@@ -1,7 +1,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import { buildApp } from '../src/app.js';
 describe('HTTP Boundary, Fault Regression & Versioning Behaviour (/api/v1)', () => {
-  const app = buildApp();
+  const app = buildApp({ config: { port: 3000, host: '0.0.0.0' } });
   const validSnapshotPayload = {
     sourceMessageId: 'msg_gvp_20261209_001',
     sourceVersion: '1.0',

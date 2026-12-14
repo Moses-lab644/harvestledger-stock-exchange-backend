@@ -1,4 +1,4 @@
-﻿import { describe, it, expect } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { Client } from 'pg';
@@ -41,6 +41,11 @@ describe('End-to-End Schema Plan & PostgreSQL Migration Verification', () => {
           '0002_seed_synthetic_domain',
           '0003_inventory_effects_and_reconciliation',
           '0004_integrity_and_operational_indexes',
+      '0005_baseline_schema_verification_comments',
+      '0006_schema_migrations_ledger_baseline',
+      '0007_warehouses_and_traceable_references',
+      '0008_snapshot_audit_and_constraints',
+      '0009_snapshot_quality_statuses',
         ]);
         const secondMigrateOut = execFileSync(npmCmd, ['run', 'db:migrate'], {
           cwd: process.cwd(),

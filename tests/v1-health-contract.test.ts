@@ -16,7 +16,7 @@ describe('Versioned Health & Discovery API Contract (/api/v1)', () => {
       callback();
     },
   });
-  const app = buildApp({ logger: { stream: logStream } });
+  const app = buildApp({ config: { port: 3000, host: '0.0.0.0' }, logger: { stream: logStream } });
   afterAll(async () => {
     await app.close();
   });

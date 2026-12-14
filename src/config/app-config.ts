@@ -3,16 +3,22 @@ import {
   PostgresConnectionConfig,
   loadPostgresConnectionConfig,
 } from './database.js';
+export interface SnapshotQualityPolicyConfig {
+  maxAgeMinutes: number;
+}
+
 export interface AppConfig {
   environment: string;
   host: string;
   port: number;
   database?: PostgresConnectionConfig;
+  snapshotPolicy?: SnapshotQualityPolicyConfig;
 }
 export interface LoadAppConfigOptions {
   requireDatabase?: boolean;
 }
 const DEFAULT_PORT = 3000;
+export const DEFAULT_SNAPSHOT_MAX_AGE_MINUTES = 1440;
 const MIN_PORT = 1;
 const MAX_PORT = 65535;
 export function parseHttpPort(rawPort: string | undefined): number {
@@ -32,6 +38,27 @@ export function parseHttpPort(rawPort: string | undefined): number {
   }
   return parsed;
 }
+export function parseSnapshotMaxAgeMinutes(rawValue: string | undefined): number {
+  if (rawValue === undefined || rawValue.trim() === '') {
+    return DEFAULT_SNAPSHOT_MAX_AGE_MINUTES;
+  }
+  const trimmed = rawValue.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    throw new ConfigError(
+      'SNAPSHOT_MAX_AGE_MINUTES must be a positive integer number of minutes.',
+      'SNAPSHOT_MAX_AGE_MINUTES',
+    );
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    throw new ConfigError(
+      'SNAPSHOT_MAX_AGE_MINUTES must be at least 1 minute.',
+      'SNAPSHOT_MAX_AGE_MINUTES',
+    );
+  }
+  return parsed;
+}
+
 function hasDatabaseEnv(env: NodeJS.ProcessEnv): boolean {
   return Boolean(
     env.DATABASE_URL?.trim() ||
@@ -51,10 +78,12 @@ export function loadAppConfig(
   }
   const host = env.HOST?.trim() || '0.0.0.0';
   const shouldLoadDb = options.requireDatabase ?? hasDatabaseEnv(env);
+  const maxAgeMinutes = parseSnapshotMaxAgeMinutes(env.SNAPSHOT_MAX_AGE_MINUTES);
   return {
     environment,
     host,
     port,
+    snapshotPolicy: { maxAgeMinutes },
     ...(shouldLoadDb ? { database: loadPostgresConnectionConfig(env) } : {}),
   };
 }

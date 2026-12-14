@@ -1,3 +1,12 @@
+export type SnapshotProcessingStatus =
+  | 'ACCEPTED_FOR_USE'
+  | 'ACCEPTED_REVIEW_REQUIRED'
+  | 'PENDING_RECEIPT'
+  | 'RECONCILED';
+export type SnapshotQualityReasonCode =
+  | 'WITHIN_STALE_THRESHOLD'
+  | 'STALE_SNAPSHOT_SUBMISSION'
+  | 'ZERO_REPORTED_QUANTITY';
 export interface CreateStockSnapshotRecordInput {
   idempotencyKey?: string;
   sourceMessageId: string;
@@ -8,6 +17,9 @@ export interface CreateStockSnapshotRecordInput {
   unit: string;
   reportedQuantity: number;
   submittedAt: string;
+  status?: SnapshotProcessingStatus;
+  qualityReasonCode?: SnapshotQualityReasonCode;
+  qualityAssessedAt?: string;
 }
 export interface StoredStockSnapshotRecord {
   snapshotId: string;
@@ -19,7 +31,9 @@ export interface StoredStockSnapshotRecord {
   unit: string;
   reportedQuantity: number;
   submittedAt: string;
-  status: 'PENDING_RECEIPT' | 'RECONCILED';
+  status: SnapshotProcessingStatus;
+  qualityReasonCode?: SnapshotQualityReasonCode;
+  qualityAssessedAt?: string;
   persisted: boolean;
   persistenceMode: 'CONTRACT_PLACEHOLDER' | 'POSTGRES';
   createdAt: string;
@@ -156,7 +170,7 @@ export class PostgresExchangePersistence implements ExchangePersistenceBoundary 
   }
   private async persistSnapshot(input: CreateStockSnapshotRecordInput): Promise<{ record: StoredStockSnapshotRecord; replayed: boolean }> {
     const idempotencyKey = input.idempotencyKey?.trim();
-    const fingerprint = fingerprintPayload({ ...input, idempotencyKey: undefined });
+    const fingerprint = fingerprintPayload({ sourceMessageId: input.sourceMessageId, sourceVersion: input.sourceVersion, supplierId: input.supplierId, warehouseId: input.warehouseId, sku: input.sku, unit: input.unit, reportedQuantity: input.reportedQuantity, submittedAt: input.submittedAt });
     let client: SqlClientLike;
     try {
       client = this.pool.connect
@@ -190,10 +204,10 @@ export class PostgresExchangePersistence implements ExchangePersistenceBoundary 
       }
       const snapshotId = `snap_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
       const ins = await client.query(
-        `INSERT INTO stock_snapshots (snapshot_id, supplier_id, sku, source_message_id, source_version, warehouse_id, unit, reported_quantity, submitted_at, status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz, 'PENDING_RECEIPT')
-         RETURNING snapshot_id, supplier_id, sku, source_message_id, source_version, warehouse_id, unit, reported_quantity, submitted_at, status, created_at, updated_at, updated_at`,
-        [snapshotId, input.supplierId, input.sku, input.sourceMessageId, input.sourceVersion, input.warehouseId, input.unit, input.reportedQuantity, input.submittedAt],
+        `INSERT INTO stock_snapshots (snapshot_id, supplier_id, sku, source_message_id, source_version, warehouse_id, unit, reported_quantity, submitted_at, status, quality_reason_code, quality_assessed_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz, $10, $11, COALESCE($12::timestamptz, NOW()))
+         RETURNING snapshot_id, supplier_id, sku, source_message_id, source_version, warehouse_id, unit, reported_quantity, submitted_at, status, quality_reason_code, quality_assessed_at, created_at, updated_at`,
+        [snapshotId, input.supplierId, input.sku, input.sourceMessageId, input.sourceVersion, input.warehouseId, input.unit, input.reportedQuantity, input.submittedAt, input.status ?? 'ACCEPTED_FOR_USE', input.qualityReasonCode ?? 'WITHIN_STALE_THRESHOLD', input.qualityAssessedAt ?? null],
       );
       const row = ins.rows?.[0];
       if (!row) throw new Error('Failed to insert stock_snapshots row');
@@ -207,7 +221,9 @@ export class PostgresExchangePersistence implements ExchangePersistenceBoundary 
         unit: String(row.unit),
         reportedQuantity: Number(row.reported_quantity),
         submittedAt: row.submitted_at instanceof Date ? row.submitted_at.toISOString() : String(row.submitted_at),
-        status: row.status as 'PENDING_RECEIPT' | 'RECONCILED',
+        status: row.status as SnapshotProcessingStatus,
+        qualityReasonCode: row.quality_reason_code ? (String(row.quality_reason_code) as SnapshotQualityReasonCode) : undefined,
+        qualityAssessedAt: row.quality_assessed_at ? (row.quality_assessed_at instanceof Date ? row.quality_assessed_at.toISOString() : String(row.quality_assessed_at)) : undefined,
         persisted: true,
         persistenceMode: 'POSTGRES',
         createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
@@ -240,7 +256,7 @@ export class PostgresExchangePersistence implements ExchangePersistenceBoundary 
     try {
       res = (await this.pool.query(
       `SELECT snapshot_id, supplier_id, sku, source_message_id, source_version,
-              warehouse_id, unit, reported_quantity, submitted_at, status, created_at, updated_at
+              warehouse_id, unit, reported_quantity, submitted_at, status, quality_reason_code, quality_assessed_at, created_at, updated_at
        FROM stock_snapshots
        WHERE snapshot_id = $1`,
       [snapshotId],
@@ -265,7 +281,9 @@ export class PostgresExchangePersistence implements ExchangePersistenceBoundary 
       unit: String(row.unit),
       reportedQuantity: Number(row.reported_quantity),
       submittedAt: row.submitted_at instanceof Date ? row.submitted_at.toISOString() : String(row.submitted_at),
-      status: row.status as 'PENDING_RECEIPT' | 'RECONCILED',
+      status: row.status as SnapshotProcessingStatus,
+        qualityReasonCode: row.quality_reason_code ? (String(row.quality_reason_code) as SnapshotQualityReasonCode) : undefined,
+        qualityAssessedAt: row.quality_assessed_at ? (row.quality_assessed_at instanceof Date ? row.quality_assessed_at.toISOString() : String(row.quality_assessed_at)) : undefined,
       persisted: true,
       persistenceMode: 'POSTGRES',
       createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),

@@ -37,7 +37,7 @@ describe('API v1 Fastify JSON Schema Contract', () => {
         unit: 'crates',
         reportedQuantity: 240,
         submittedAt: '2026-12-09T06:30:00Z',
-        status: 'PENDING_RECEIPT',
+        status: 'ACCEPTED_FOR_USE',
         persisted: false,
         persistenceMode: 'CONTRACT_PLACEHOLDER',
         createdAt: '2026-12-09T06:30:02Z',
@@ -76,7 +76,7 @@ describe('API v1 Fastify JSON Schema Contract', () => {
     await app.close();
   });
   it('accepts a valid POST /api/v1/stock-snapshots payload with sourceVersion and serializes 201', async () => {
-    const schemaApp = buildApp({ persistence: { snapshots: { async saveSnapshot(input) { return { snapshotId: 'snap_schema_001', sourceMessageId: input.sourceMessageId, sourceVersion: input.sourceVersion, supplierId: input.supplierId, warehouseId: input.warehouseId, sku: input.sku, unit: input.unit, reportedQuantity: input.reportedQuantity, submittedAt: input.submittedAt, status: 'PENDING_RECEIPT', persisted: true, persistenceMode: 'POSTGRES', createdAt: '2026-12-09T06:30:02Z' }; } }, receipts: { async saveReceiptWithReconciliation() { throw new Error('unused'); } } } });
+    const schemaApp = buildApp({ persistence: { snapshots: { async saveSnapshot(input) { return { snapshotId: 'snap_schema_001', sourceMessageId: input.sourceMessageId, sourceVersion: input.sourceVersion, supplierId: input.supplierId, warehouseId: input.warehouseId, sku: input.sku, unit: input.unit, reportedQuantity: input.reportedQuantity, submittedAt: input.submittedAt, status: 'ACCEPTED_FOR_USE', persisted: true, persistenceMode: 'POSTGRES', createdAt: '2026-12-09T06:30:02Z' }; } }, receipts: { async saveReceiptWithReconciliation() { throw new Error('unused'); } } } });
     try {
     const res = await schemaApp.inject({
       method: 'POST',

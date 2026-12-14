@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import Fastify, { FastifyInstance, FastifyServerOptions } from 'fastify';
-import { AppConfig, loadAppConfig } from './config/app-config.js';
+import { AppConfig, SnapshotQualityPolicyConfig, loadAppConfig } from './config/app-config.js';
 import { API_V1_PREFIX } from './contracts/v1/schemas.js';
 import { registerCentralErrorHandling } from './errors/http-error-handler.js';
 import { safeRouteLabel, withSafeRequestSerializer } from './errors/safe-logging.js';
@@ -30,6 +30,8 @@ export interface BuildAppOptions extends FastifyServerOptions {
   persistence?: ExchangePersistenceBoundary;
   readinessProbe?: PersistenceReadinessProbe;
   exchangeService?: ExchangeApplicationService;
+  snapshotPolicy?: SnapshotQualityPolicyConfig;
+  now?: () => Date;
 }
 export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   const {
@@ -39,6 +41,8 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     persistence,
     readinessProbe,
     exchangeService,
+    snapshotPolicy,
+    now,
     ...fastifyOpts
   } = opts;
   const resolvedConfig = config ?? loadAppConfig();
@@ -54,7 +58,11 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
       ? new PostgresPersistenceReadinessProbe(managedPool)
       : new UnconfiguredPersistenceReadinessProbe());
   const resolvedService =
-    exchangeService ?? new ExchangeApplicationService(resolvedPersistence);
+    exchangeService ??
+    new ExchangeApplicationService(resolvedPersistence, {
+      snapshotPolicy: snapshotPolicy ?? resolvedConfig.snapshotPolicy,
+      now,
+    });
   const app = Fastify({
     requestIdHeader: 'x-request-id',
     genReqId: () => randomUUID(),
