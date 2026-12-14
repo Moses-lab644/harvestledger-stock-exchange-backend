@@ -165,3 +165,41 @@ Verified end-to-end across HTTP boundary, `ExchangeApplicationService`, `Postgre
  Test Files  1 passed (1)
       Tests  2 passed (2)
 ```
+### 6. v1 Snapshot Retry Safety, Timeout Fault Diagnosis & Contract Verification (`sprint/month-04-1-0e355525`)
+Reproducible synthetic API example (`sup_gvp_001`, `wh_ndc_014`, `sku_tomato_roma_crate` — zero real supplier/warehouse data):
+```bash
+curl -i -X POST http://localhost:3000/api/v1/stock-snapshots \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: idem_gvp_20261214_501" \
+  -d '{"sourceMessageId":"msg_gvp_20261214_501","sourceVersion":"v1","supplierId":"sup_gvp_001","warehouseId":"wh_ndc_014","sku":"sku_tomato_roma_crate","unit":"crates","reportedQuantity":240,"submittedAt":"2026-12-14T09:00:00Z"}'
+```
+- **Timeout-After-Commit Fault:** Replaying the identical request after a client timeout returns `200 OK` with the original `snapshotId` and creates zero duplicate rows in `stock_snapshots`.
+- **Correction Trade-Off & `/api/v2` Decision:** Reusing the same `Idempotency-Key` with a modified `reportedQuantity` (`225`) returns `409 IDEMPOTENCY_KEY_REUSED`, and reusing `sourceMessageId` under a new key returns `409 CONFLICT` so accepted history is never silently overwritten. In `/api/v1`, corrections must use a new `sourceMessageId` + `Idempotency-Key` (append-only audit trail); `/api/v2` will add an explicit `supersedesSnapshotId` link.
+```text
+\$ npx vitest run tests/v1-snapshot-retry-contract.test.ts
+ ✓ tests/v1-snapshot-retry-contract.test.ts (2 tests)
+   ✓ v1 Stock Snapshot Retry Safety, Timeout Recovery & Contract Verification (2)
+     ✓ diagnoses timeout-after-commit retry safety, enforces contract boundaries, and preserves immutable history on supplier corrections in PostgreSQL
+     ✓ fails safely on unconfigured storage (503) and unexpected DB failure (500) without leaking internals
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+```
+### 6. v1 Snapshot Retry Safety, Timeout Fault Diagnosis & Contract Verification (`sprint/month-04-1-0e355525`)
+Reproducible synthetic API example (`sup_gvp_001`, `wh_ndc_014`, `sku_tomato_roma_crate` — zero real supplier/warehouse data):
+```bash
+curl -i -X POST http://localhost:3000/api/v1/stock-snapshots \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: idem_gvp_20261214_501" \
+  -d '{"sourceMessageId":"msg_gvp_20261214_501","sourceVersion":"v1","supplierId":"sup_gvp_001","warehouseId":"wh_ndc_014","sku":"sku_tomato_roma_crate","unit":"crates","reportedQuantity":240,"submittedAt":"2026-12-14T09:00:00Z"}'
+```
+- **Timeout-After-Commit Fault:** Replaying the identical request after a client timeout returns `200 OK` with the original `snapshotId` and creates zero duplicate rows in `stock_snapshots`.
+- **Correction Trade-Off & `/api/v2` Decision:** Reusing the same `Idempotency-Key` with a modified `reportedQuantity` (`225`) returns `409 IDEMPOTENCY_KEY_REUSED`, and reusing `sourceMessageId` under a new key returns `409 CONFLICT` so accepted history is never silently overwritten. In `/api/v1`, corrections must use a new `sourceMessageId` + `Idempotency-Key` (append-only audit trail); `/api/v2` will add an explicit `supersedesSnapshotId` link.
+```text
+\$ npx vitest run tests/v1-snapshot-retry-contract.test.ts
+ ✓ tests/v1-snapshot-retry-contract.test.ts (2 tests)
+   ✓ v1 Stock Snapshot Retry Safety, Timeout Recovery & Contract Verification (2)
+     ✓ diagnoses timeout-after-commit retry safety, enforces contract boundaries, and preserves immutable history on supplier corrections in PostgreSQL
+     ✓ fails safely on unconfigured storage (503) and unexpected DB failure (500) without leaking internals
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+```

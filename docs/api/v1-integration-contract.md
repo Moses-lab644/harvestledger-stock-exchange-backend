@@ -90,4 +90,63 @@ Current limitation: key tracking is process-local (`src/services/idempotency.ts`
 | **Duplicate / Conflicting Reuse** | Same `Idempotency-Key` with changed payload, OR same `(supplierId, sourceMessageId)` under a new `Idempotency-Key` | `409 Conflict` | `IDEMPOTENCY_KEY_REUSED` or `CONFLICT` | Transaction rolls back; zero rows added; `Idempotency-Key` is never echoed. |
 | **Invalid Input** | Missing `Idempotency-Key`, missing/blank required field, negative/non-integer quantity, invalid timestamp, or non-JSON `Content-Type` | `400 Bad Request` / `415` | `VALIDATION_ERROR` / `UNSUPPORTED_MEDIA_TYPE` | Rejected at HTTP boundary before persistence runs; zero rows written. |
 | **Unknown Reference / Unlinked Pair** | Unknown `supplierId`, unknown `sku`, unlinked `(supplierId, sku)` membership, or unknown `warehouseId` | `422 Unprocessable Entity` | `UNPROCESSABLE_ENTITY` | Foreign-key violation (`23503`) rolls back transaction; client receives safe domain error; zero rows written. |
-| **Unexpected Persistence Failure** | Unhandled PostgreSQL driver/connection/server error during snapshot write | `500 Internal Server Error` | `INTERNAL_SERVER_ERROR` (`"Internal Server Error"`) | Transaction rolls back; response hides internal SQL/credentials; structured log captures `requestId`, `pgCode`, and non-sensitive operational metadata (`operation`, `pgCode`) without logging client-supplied body fields. |
+| **Unexpected Persistence Failure** | Unhandled PostgreSQL driver/connection/server error during snapshot write | `500 Internal Server Error` | `INTERNAL_SERVER_ERROR` (`"Internal Server Error"`) | Transaction rolls back; response hides internal SQL/credentials; structured log captures `requestId`, `pgCode`, and non-sensitive operational metadata (`operation`, `pgCode`) without logging client-supplied body fields. |## 4. Timeout Fault Diagnosis, Correction Trade-Off & Reproducible Synthetic Example
+### 4.1 Timeout-After-Commit Fault Diagnosis
+- **Scenario:** A supplier integration sends `POST /api/v1/stock-snapshots` with `Idempotency-Key: idem_gvp_20261214_501` and `sourceMessageId: msg_gvp_20261214_501`. PostgreSQL commits the transaction (`stock_snapshots` + `idempotency_records`), but a network drop prevents the HTTP `201 Created` response from reaching the client before its timeout expires.
+- **Outcome on Retry:** When the integration retries with the same `Idempotency-Key` and identical payload, `PostgresExchangePersistence` matches `idempotency_key` and `request_fingerprint` inside `idempotency_records` and returns `200 OK` with the original `snapshotId` and `sourceMessageId`, preventing a second accepted snapshot row.
+### 4.2 Correction Limitation & Next-Version (`/api/v2`) Decision
+- **Limitation of Immutable `/api/v1` Deduplication:** Because `/api/v1` treats accepted snapshots as immutable audit events keyed by `(supplier_id, source_message_id)` and rejects changed payloads on an existing `Idempotency-Key` (`409 IDEMPOTENCY_KEY_REUSED`) or duplicate `sourceMessageId` (`409 CONFLICT`), a supplier cannot mutate an already accepted snapshot in place.
+- **Operational & Next-Version Decision:**
+  1. **Within `/api/v1`:** Corrections are recorded as new append-only snapshot events with a distinct `sourceMessageId` (e.g., `msg_gvp_20261214_501_corr1`) and distinct `Idempotency-Key`, preserving full audit history of both the original report (`240` crates) and the corrected report (`225` crates).
+  2. **Planned `/api/v2` Extension:** A future `/api/v2/stock-snapshots` contract will introduce an explicit `supersedesSnapshotId` / adjustment-reason field so downstream reconciliation can link a superseding correction directly to the prior snapshot without mutating historical rows.
+### 4.3 Reproducible Synthetic API Example
+```bash
+# 1. Submit synthetic snapshot (Green Valley Produce -> Northside Distribution Centre)
+curl -i -X POST http://localhost:3000/api/v1/stock-snapshots \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: idem_gvp_20261214_501" \
+  -d '{
+    "sourceMessageId": "msg_gvp_20261214_501",
+    "sourceVersion": "v1",
+    "supplierId": "sup_gvp_001",
+    "warehouseId": "wh_ndc_014",
+    "sku": "sku_tomato_roma_crate",
+    "unit": "crates",
+    "reportedQuantity": 240,
+    "submittedAt": "2026-12-14T09:00:00Z"
+  }'
+# -> 201 Created (persisted: true, persistenceMode: "POSTGRES", status: "PENDING_RECEIPT")
+# 2. Retry after client timeout with identical key & payload -> 200 OK (same snapshotId, 0 new rows)
+# 3. Retry with changed reportedQuantity (225) & same key -> 409 Conflict (IDEMPOTENCY_KEY_REUSED)
+# 4. Read back persisted snapshot -> GET /api/v1/stock-snapshots/<snapshotId> -> 200 OK
+```
+## 4. Timeout Fault Diagnosis, Correction Trade-Off & Reproducible Synthetic Example
+### 4.1 Timeout-After-Commit Fault Diagnosis
+- **Scenario:** A supplier integration sends `POST /api/v1/stock-snapshots` with `Idempotency-Key: idem_gvp_20261214_501` and `sourceMessageId: msg_gvp_20261214_501`. PostgreSQL commits the transaction (`stock_snapshots` + `idempotency_records`), but a network drop prevents the HTTP `201 Created` response from reaching the client before its timeout expires.
+- **Outcome on Retry:** When the integration retries with the same `Idempotency-Key` and identical payload, `PostgresExchangePersistence` matches `idempotency_key` and `request_fingerprint` inside `idempotency_records` and returns `200 OK` with the original `snapshotId` and `sourceMessageId`, preventing a second accepted snapshot row.
+### 4.2 Correction Limitation & Next-Version (`/api/v2`) Decision
+- **Limitation of Immutable `/api/v1` Deduplication:** Because `/api/v1` treats accepted snapshots as immutable audit events keyed by `(supplier_id, source_message_id)` and rejects changed payloads on an existing `Idempotency-Key` (`409 IDEMPOTENCY_KEY_REUSED`) or duplicate `sourceMessageId` (`409 CONFLICT`), a supplier cannot mutate an already accepted snapshot in place.
+- **Operational & Next-Version Decision:**
+  1. **Within `/api/v1`:** Corrections are recorded as new append-only snapshot events with a distinct `sourceMessageId` (e.g., `msg_gvp_20261214_501_corr1`) and distinct `Idempotency-Key`, preserving full audit history of both the original report (`240` crates) and the corrected report (`225` crates).
+  2. **Planned `/api/v2` Extension:** A future `/api/v2/stock-snapshots` contract will introduce an explicit `supersedesSnapshotId` / adjustment-reason field so downstream reconciliation can link a superseding correction directly to the prior snapshot without mutating historical rows.
+### 4.3 Reproducible Synthetic API Example
+```bash
+# 1. Submit synthetic snapshot (Green Valley Produce -> Northside Distribution Centre)
+curl -i -X POST http://localhost:3000/api/v1/stock-snapshots \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: idem_gvp_20261214_501" \
+  -d '{
+    "sourceMessageId": "msg_gvp_20261214_501",
+    "sourceVersion": "v1",
+    "supplierId": "sup_gvp_001",
+    "warehouseId": "wh_ndc_014",
+    "sku": "sku_tomato_roma_crate",
+    "unit": "crates",
+    "reportedQuantity": 240,
+    "submittedAt": "2026-12-14T09:00:00Z"
+  }'
+# -> 201 Created (persisted: true, persistenceMode: "POSTGRES", status: "PENDING_RECEIPT")
+# 2. Retry after client timeout with identical key & payload -> 200 OK (same snapshotId, 0 new rows)
+# 3. Retry with changed reportedQuantity (225) & same key -> 409 Conflict (IDEMPOTENCY_KEY_REUSED)
+# 4. Read back persisted snapshot -> GET /api/v1/stock-snapshots/<snapshotId> -> 200 OK
+```
