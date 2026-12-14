@@ -112,7 +112,7 @@ Verified against an isolated migrated PostgreSQL schema (`0001_initial_schema` t
      ✓ refuses to accept stock snapshots when durable PostgreSQL persistence is not configured (503 DEPENDENCY_UNAVAILABLE) 413ms
      ✓ stores accepted snapshot with sourceMessageId, enforces cross-restart idempotency, and rejects inconsistent supplier-product identity in PostgreSQL 1023ms
  Test Files  1 passed (1)
-      Tests  2 passed (2)
+      Tests  3 passed (3)
 ```
 ### 4. Durable PostgreSQL Snapshot Persistence & Fail-Safe Verification (`sprint/month-04-1-0e355525`)
 Verified against an isolated migrated PostgreSQL schema (`0001_initial_schema` through `0008_snapshot_audit_and_constraints`) and unconfigured startup mode:
@@ -130,7 +130,7 @@ Verified against an isolated migrated PostgreSQL schema (`0001_initial_schema` t
      ✓ refuses to accept stock snapshots when durable PostgreSQL persistence is not configured (503 DEPENDENCY_UNAVAILABLE) 624ms
      ✓ stores accepted snapshot with sourceMessageId, enforces cross-restart idempotency, and rejects inconsistent supplier-product identity in PostgreSQL 1026ms
  Test Files  1 passed (1)
-      Tests  2 passed (2)
+      Tests  3 passed (3)
 \$ npm test
  Test Files  22 passed | 3 skipped (25)
       Tests  119 passed | 11 skipped (130)
@@ -148,7 +148,7 @@ Verified end-to-end across HTTP boundary, `ExchangeApplicationService`, `Postgre
      ✓ verifies end-to-end acceptance, sequential and overlapping retries, conflicting reuse, and unknown supplier/product rejections in PostgreSQL
      ✓ returns a generic 500 response on unexpected database failures while recording operation name and non-sensitive diagnostics
  Test Files  1 passed (1)
-      Tests  2 passed (2)
+      Tests  3 passed (3)
 ```
 ### 5. Snapshot Ingestion Workflow, Concurrent Retries & Failure Diagnostics Verification (`sprint/month-04-1-0e355525`)
 Verified end-to-end across HTTP boundary, `ExchangeApplicationService`, `PostgresExchangePersistence`, and centralized error diagnostics:
@@ -163,7 +163,7 @@ Verified end-to-end across HTTP boundary, `ExchangeApplicationService`, `Postgre
      ✓ verifies end-to-end acceptance, sequential and overlapping retries, conflicting reuse, and unknown supplier/product rejections in PostgreSQL
      ✓ returns a generic 500 response on unexpected database failures while recording operation name and non-sensitive diagnostics
  Test Files  1 passed (1)
-      Tests  2 passed (2)
+      Tests  3 passed (3)
 ```
 ### 6. v1 Snapshot Retry Safety, Timeout Fault Diagnosis & Contract Verification (`sprint/month-04-1-0e355525`)
 Reproducible synthetic API example (`sup_gvp_001`, `wh_ndc_014`, `sku_tomato_roma_crate` — zero real supplier/warehouse data):
@@ -177,12 +177,13 @@ curl -i -X POST http://localhost:3000/api/v1/stock-snapshots \
 - **Correction Trade-Off & `/api/v2` Decision:** Reusing the same `Idempotency-Key` with a modified `reportedQuantity` (`225`) returns `409 IDEMPOTENCY_KEY_REUSED`, and reusing `sourceMessageId` under a new key returns `409 CONFLICT` so accepted history is never silently overwritten. In `/api/v1`, corrections must use a new `sourceMessageId` + `Idempotency-Key` (append-only audit trail); `/api/v2` will add an explicit `supersedesSnapshotId` link.
 ```text
 \$ npx vitest run tests/v1-snapshot-retry-contract.test.ts
- ✓ tests/v1-snapshot-retry-contract.test.ts (2 tests)
-   ✓ v1 Stock Snapshot Retry Safety, Timeout Recovery & Contract Verification (2)
+ ✓ tests/v1-snapshot-retry-contract.test.ts (3 tests)
+   ✓ v1 Stock Snapshot Retry Safety, Timeout Recovery & Contract Verification (3)
+     ✓ enforces snapshot acceptance and duplicate decision rules in isolation without HTTP or PostgreSQL
      ✓ diagnoses timeout-after-commit retry safety, enforces contract boundaries, and preserves immutable history on supplier corrections in PostgreSQL
      ✓ fails safely on unconfigured storage (503) and unexpected DB failure (500) without leaking internals
  Test Files  1 passed (1)
-      Tests  2 passed (2)
+      Tests  3 passed (3)
 ```
 ### 6. v1 Snapshot Retry Safety, Timeout Fault Diagnosis & Contract Verification (`sprint/month-04-1-0e355525`)
 Reproducible synthetic API example (`sup_gvp_001`, `wh_ndc_014`, `sku_tomato_roma_crate` — zero real supplier/warehouse data):
@@ -196,10 +197,11 @@ curl -i -X POST http://localhost:3000/api/v1/stock-snapshots \
 - **Correction Trade-Off & `/api/v2` Decision:** Reusing the same `Idempotency-Key` with a modified `reportedQuantity` (`225`) returns `409 IDEMPOTENCY_KEY_REUSED`, and reusing `sourceMessageId` under a new key returns `409 CONFLICT` so accepted history is never silently overwritten. In `/api/v1`, corrections must use a new `sourceMessageId` + `Idempotency-Key` (append-only audit trail); `/api/v2` will add an explicit `supersedesSnapshotId` link.
 ```text
 \$ npx vitest run tests/v1-snapshot-retry-contract.test.ts
- ✓ tests/v1-snapshot-retry-contract.test.ts (2 tests)
-   ✓ v1 Stock Snapshot Retry Safety, Timeout Recovery & Contract Verification (2)
+ ✓ tests/v1-snapshot-retry-contract.test.ts (3 tests)
+   ✓ v1 Stock Snapshot Retry Safety, Timeout Recovery & Contract Verification (3)
+     ✓ enforces snapshot acceptance and duplicate decision rules in isolation without HTTP or PostgreSQL
      ✓ diagnoses timeout-after-commit retry safety, enforces contract boundaries, and preserves immutable history on supplier corrections in PostgreSQL
      ✓ fails safely on unconfigured storage (503) and unexpected DB failure (500) without leaking internals
  Test Files  1 passed (1)
-      Tests  2 passed (2)
+      Tests  3 passed (3)
 ```

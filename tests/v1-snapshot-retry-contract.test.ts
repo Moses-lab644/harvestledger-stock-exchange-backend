@@ -1,4 +1,4 @@
-﻿import { resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { Writable } from 'node:stream';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FastifyInstance } from 'fastify';
@@ -7,7 +7,10 @@ import { buildApp } from '../src/app.js';
 import { loadPostgresConnectionConfig } from '../src/config/database.js';
 import { applyMigrations } from '../src/db/migrator.js';
 import { loadEnvFileIfPresent } from '../src/env-file.js';
+import { IdempotencyKeyReusedAppError, ValidationAppError } from '../src/errors/app-error.js';
+import { PlaceholderExchangePersistence, StoredStockSnapshotRecord } from '../src/persistence/exchange-repository.js';
 import { createPostgresPool, PostgresPoolLike } from '../src/persistence/postgres-pool.js';
+import { ExchangeApplicationService } from '../src/services/exchange-service.js';
 loadEnvFileIfPresent();
 async function resolveReachablePostgresUrl(): Promise<string | null> {
   const candidates = [
@@ -47,15 +50,35 @@ function buildSyntheticSnapshotFixture() {
       reportedQuantity: 240,
       submittedAt: '2026-12-14T09:00:00Z',
     },
-    invalidPayload: {
+    blankMessageIdPayload: {
       sourceMessageId: '   ',
       sourceVersion: 'v1',
       supplierId: 'sup_gvp_001',
       warehouseId: 'wh_ndc_014',
       sku: 'sku_tomato_roma_crate',
       unit: 'crates',
-      reportedQuantity: -10,
+      reportedQuantity: 240,
       submittedAt: '2026-12-14T09:00:00Z',
+    },
+    negativeQuantityPayload: {
+      sourceMessageId: 'msg_gvp_20261214_501_neg',
+      sourceVersion: 'v1',
+      supplierId: 'sup_gvp_001',
+      warehouseId: 'wh_ndc_014',
+      sku: 'sku_tomato_roma_crate',
+      unit: 'crates',
+      reportedQuantity: -1,
+      submittedAt: '2026-12-14T09:00:00Z',
+    },
+    malformedTimestampPayload: {
+      sourceMessageId: 'msg_gvp_20261214_501_bad_ts',
+      sourceVersion: 'v1',
+      supplierId: 'sup_gvp_001',
+      warehouseId: 'wh_ndc_014',
+      sku: 'sku_tomato_roma_crate',
+      unit: 'crates',
+      reportedQuantity: 240,
+      submittedAt: 'not-a-valid-rfc3339-timestamp',
     },
     unknownReferencePayload: {
       sourceMessageId: 'msg_gvp_20261214_501_unknown',
@@ -76,6 +99,60 @@ afterEach(async () => {
   }
 });
 describe('v1 Stock Snapshot Retry Safety, Timeout Recovery & Contract Verification', () => {
+  it('enforces snapshot acceptance and duplicate decision rules in isolation without HTTP or PostgreSQL', async () => {
+    const fixture = buildSyntheticSnapshotFixture();
+    let saveCalls = 0;
+    const service = new ExchangeApplicationService({
+      snapshots: {
+        async saveSnapshot(input): Promise<StoredStockSnapshotRecord> {
+          saveCalls += 1;
+          return {
+            snapshotId: `snap_unit_${saveCalls}`,
+            sourceMessageId: input.sourceMessageId,
+            sourceVersion: input.sourceVersion,
+            supplierId: input.supplierId,
+            warehouseId: input.warehouseId,
+            sku: input.sku,
+            unit: input.unit,
+            reportedQuantity: input.reportedQuantity,
+            submittedAt: input.submittedAt,
+            status: 'PENDING_RECEIPT',
+            persisted: true,
+            persistenceMode: 'POSTGRES',
+            createdAt: '2026-12-14T09:00:01Z',
+          };
+        },
+      },
+      receipts: new PlaceholderExchangePersistence().receipts,
+    });
+    await expect(
+      service.acceptStockSnapshot({ ...fixture.validPayload, idempotencyKey: '   ' }),
+    ).rejects.toBeInstanceOf(ValidationAppError);
+    expect(saveCalls).toBe(0);
+    const first = await service.acceptStockSnapshot({
+      ...fixture.validPayload,
+      idempotencyKey: fixture.idempotencyKey,
+    });
+    expect(first.replayed).toBe(false);
+    expect(first.record.snapshotId).toBe('snap_unit_1');
+    expect(first.record.status).toBe('PENDING_RECEIPT');
+    expect(saveCalls).toBe(1);
+    const retry = await service.acceptStockSnapshot({
+      ...fixture.validPayload,
+      idempotencyKey: fixture.idempotencyKey,
+    });
+    expect(retry.replayed).toBe(true);
+    expect(retry.record.snapshotId).toBe('snap_unit_1');
+    expect(saveCalls).toBe(1);
+    await expect(
+      service.acceptStockSnapshot({
+        ...fixture.validPayload,
+        reportedQuantity: 225,
+        idempotencyKey: fixture.idempotencyKey,
+      }),
+    ).rejects.toBeInstanceOf(IdempotencyKeyReusedAppError);
+    expect(saveCalls).toBe(1);
+  });
   it.skipIf(!livePgUrl)(
     'diagnoses timeout-after-commit retry safety, enforces contract boundaries, and preserves immutable history on supplier corrections in PostgreSQL',
     async () => {
@@ -116,15 +193,39 @@ describe('v1 Stock Snapshot Retry Safety, Timeout Recovery & Contract Verificati
         apps.push(app);
         const initialCountRes = (await appPool.query('SELECT COUNT(*)::int AS count FROM stock_snapshots')) as { rows: Array<{ count: number }> };
         const initialCount = Number(initialCountRes.rows[0].count);
-        // 1. Contract boundary: rejects invalid synthetic payload (400) and unknown supplier reference (422) with zero DB writes
-        const invalidRes = await app.inject({
+        // 1. Contract boundary: each invalid input case is tested independently (one field changed at a time) with zero DB writes
+        const missingKeyRes = await app.inject({
           method: 'POST',
           url: '/api/v1/stock-snapshots',
-          headers: { 'content-type': 'application/json', 'idempotency-key': 'idem_invalid_501' },
-          payload: fixture.invalidPayload,
+          headers: { 'content-type': 'application/json' },
+          payload: fixture.validPayload,
         });
-        expect(invalidRes.statusCode).toBe(400);
-        expect(invalidRes.json().error.code).toBe('VALIDATION_ERROR');
+        expect(missingKeyRes.statusCode).toBe(400);
+        expect(missingKeyRes.json().error.code).toBe('VALIDATION_ERROR');
+        const blankMsgRes = await app.inject({
+          method: 'POST',
+          url: '/api/v1/stock-snapshots',
+          headers: { 'content-type': 'application/json', 'idempotency-key': 'idem_blank_msg_501' },
+          payload: fixture.blankMessageIdPayload,
+        });
+        expect(blankMsgRes.statusCode).toBe(400);
+        expect(blankMsgRes.json().error.code).toBe('VALIDATION_ERROR');
+        const negativeQtyRes = await app.inject({
+          method: 'POST',
+          url: '/api/v1/stock-snapshots',
+          headers: { 'content-type': 'application/json', 'idempotency-key': 'idem_neg_qty_501' },
+          payload: fixture.negativeQuantityPayload,
+        });
+        expect(negativeQtyRes.statusCode).toBe(400);
+        expect(negativeQtyRes.json().error.code).toBe('VALIDATION_ERROR');
+        const malformedTsRes = await app.inject({
+          method: 'POST',
+          url: '/api/v1/stock-snapshots',
+          headers: { 'content-type': 'application/json', 'idempotency-key': 'idem_bad_ts_501' },
+          payload: fixture.malformedTimestampPayload,
+        });
+        expect(malformedTsRes.statusCode).toBe(400);
+        expect(malformedTsRes.json().error.code).toBe('VALIDATION_ERROR');
         const unknownRefRes = await app.inject({
           method: 'POST',
           url: '/api/v1/stock-snapshots',
@@ -133,6 +234,8 @@ describe('v1 Stock Snapshot Retry Safety, Timeout Recovery & Contract Verificati
         });
         expect(unknownRefRes.statusCode).toBe(422);
         expect(unknownRefRes.json().error.code).toBe('UNPROCESSABLE_ENTITY');
+        const afterRejectedCountRes = (await appPool.query('SELECT COUNT(*)::int AS count FROM stock_snapshots')) as { rows: Array<{ count: number }> };
+        expect(Number(afterRejectedCountRes.rows[0].count)).toBe(initialCount);
         // 2. Realistic fault diagnosis: initial request commits in PostgreSQL, client times out before reading response, and retries
         const committedInitialRes = await app.inject({
           method: 'POST',
