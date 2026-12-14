@@ -2,7 +2,9 @@ export type AppErrorCode =
   | 'VALIDATION_ERROR'
   | 'PAYLOAD_TOO_LARGE'
   | 'UNSUPPORTED_MEDIA_TYPE'
+  | 'SNAPSHOT_NOT_FOUND'
   | 'CONFLICT'
+  | 'IDEMPOTENCY_KEY_REUSED'
   | 'UNPROCESSABLE_ENTITY'
   | 'CONFIGURATION_ERROR'
   | 'DEPENDENCY_UNAVAILABLE'
@@ -41,6 +43,17 @@ export class ValidationAppError extends AppError {
     });
   }
 }
+export class NotFoundAppError extends AppError {
+  constructor(publicMessage = 'Stock snapshot not found', diagnosticDetail?: string) {
+    super({
+      statusCode: 404,
+      code: 'SNAPSHOT_NOT_FOUND',
+      publicMessage,
+      diagnosticDetail,
+    });
+  }
+}
+
 export class UnsupportedMediaTypeAppError extends AppError {
   constructor(publicMessage = 'Unsupported Media Type: expected application/json') {
     super({
@@ -60,7 +73,16 @@ export class ConflictAppError extends AppError {
     });
   }
 }
-export class UnprocessableDomainAppError extends AppError {
+export class IdempotencyKeyReusedAppError extends AppError {
+  constructor(diagnosticDetail?: string) {
+    super({
+      statusCode: 409,
+      code: 'IDEMPOTENCY_KEY_REUSED',
+      publicMessage: 'Idempotency-Key was already used with a different request payload',
+      diagnosticDetail,
+    });
+  }
+}export class UnprocessableDomainAppError extends AppError {
   constructor(publicMessage: string, diagnosticDetail?: string) {
     super({
       statusCode: 422,

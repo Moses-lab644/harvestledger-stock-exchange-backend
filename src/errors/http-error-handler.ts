@@ -95,14 +95,23 @@ function mapUnknownError(err: unknown): MappedHttpError {
   if (frameworkClientError) {
     return frameworkClientError;
   }
+  const pgLike = err as { code?: unknown; name?: unknown; message?: unknown };
+  const pgCode =
+    typeof pgLike?.code === 'string' && /^[0-9A-Z]{5}$/.test(pgLike.code)
+      ? pgLike.code
+      : undefined;
+  const safeDetail = pgCode
+    ? `Unexpected database failure (SQLSTATE ${pgCode})`
+    : 'Unhandled runtime exception';
   return {
     statusCode: 500,
     code: 'INTERNAL_SERVER_ERROR',
     publicMessage: 'Internal Server Error',
     errorType: err instanceof Error ? err.name : 'UnknownError',
-    diagnosticDetail: 'Unhandled runtime exception',
+    diagnosticDetail: safeDetail,
   };
 }
+
 /**
  * Installs centralized global error and not-found handling at the Fastify
  * application boundary so every failure returns a stable, non-leaky contract
@@ -126,6 +135,13 @@ export function registerCentralErrorHandling(app: FastifyInstance): void {
   app.setErrorHandler((err, request, reply) => {
     const mapped = mapUnknownError(err);
     reply.header('x-request-id', request.id);
+    const pgCode =
+      typeof (err as { code?: unknown })?.code === 'string' &&
+      /^[0-9A-Z]{5}$/.test(String((err as { code?: unknown }).code))
+        ? String((err as { code?: unknown }).code)
+        : undefined;
+    const rawOp = (err as { operation?: unknown })?.operation;
+    const operation = typeof rawOp === 'string' && rawOp.trim().length > 0 ? sanitizeDiagnosticText(rawOp.trim()) : undefined;
     const logPayload = {
       requestId: request.id,
       method: request.method,
@@ -134,6 +150,8 @@ export function registerCentralErrorHandling(app: FastifyInstance): void {
       errorCode: mapped.code,
       errorType: mapped.errorType,
       diagnosticDetail: mapped.diagnosticDetail,
+      ...(operation ? { operation } : {}),
+      ...(pgCode ? { pgCode } : {}),
     };
     if (mapped.statusCode >= 500) {
       request.log.error(logPayload, 'Request failed with server or dependency error');

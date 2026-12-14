@@ -24,6 +24,7 @@ describe('Forward-Only SQL Migration Workflow & Initial Schema Baseline', () => 
       '0005_baseline_schema_verification_comments',
       '0006_schema_migrations_ledger_baseline',
       '0007_warehouses_and_traceable_references',
+      '0008_snapshot_audit_and_constraints',
     ]);
   });
   it('defines suppliers and products in 0001_initial_schema.sql and schema_migrations in 0006 + runner', () => {
@@ -90,6 +91,7 @@ describe('Forward-Only SQL Migration Workflow & Initial Schema Baseline', () => 
       '0005_baseline_schema_verification_comments',
       '0006_schema_migrations_ledger_baseline',
       '0007_warehouses_and_traceable_references',
+      '0008_snapshot_audit_and_constraints',
     ]);
     expect(insertedVersions).not.toContain('0001_initial_schema');
     const tempDir = mkdtempSync(join(tmpdir(), 'hl-mig-strict-'));

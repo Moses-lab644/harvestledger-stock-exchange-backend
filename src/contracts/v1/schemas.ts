@@ -1,4 +1,8 @@
-﻿export const API_V1_PREFIX = '/api/v1' as const;
+export const API_V1_PREFIX = '/api/v1' as const;
+export const IDENTIFIER_PATTERN = '^[A-Za-z0-9][A-Za-z0-9._:-]*$';
+export const IDEMPOTENCY_KEY_PATTERN = '^[A-Za-z0-9][A-Za-z0-9._:-]*$';
+export const NON_BLANK_PATTERN = '\\S';
+export const MAX_REPORTED_QUANTITY = 2147483647;
 export const idempotencyHeadersSchema = {
   type: 'object',
   required: ['idempotency-key'],
@@ -7,6 +11,7 @@ export const idempotencyHeadersSchema = {
       type: 'string',
       minLength: 1,
       maxLength: 128,
+      pattern: NON_BLANK_PATTERN,
     },
   },
 } as const;
@@ -40,12 +45,12 @@ export const createStockSnapshotBodySchema = {
   ],
   additionalProperties: false,
   properties: {
-    sourceMessageId: { type: 'string', minLength: 1, maxLength: 128 },
-    sourceVersion: { type: 'string', minLength: 1, maxLength: 64 },
-    supplierId: { type: 'string', minLength: 1, maxLength: 64 },
-    warehouseId: { type: 'string', minLength: 1, maxLength: 64 },
-    sku: { type: 'string', minLength: 1, maxLength: 64 },
-    unit: { type: 'string', minLength: 1, maxLength: 32 },
+    sourceMessageId: { type: 'string', minLength: 1, maxLength: 128, pattern: NON_BLANK_PATTERN },
+    sourceVersion: { type: 'string', minLength: 1, maxLength: 64, pattern: NON_BLANK_PATTERN },
+    supplierId: { type: 'string', minLength: 1, maxLength: 64, pattern: NON_BLANK_PATTERN },
+    warehouseId: { type: 'string', minLength: 1, maxLength: 64, pattern: NON_BLANK_PATTERN },
+    sku: { type: 'string', minLength: 1, maxLength: 64, pattern: NON_BLANK_PATTERN },
+    unit: { type: 'string', minLength: 1, maxLength: 32, pattern: NON_BLANK_PATTERN },
     reportedQuantity: { type: 'integer', minimum: 0 },
     submittedAt: { type: 'string', format: 'date-time' },
   },
@@ -80,8 +85,9 @@ export const stockSnapshotResponseSchema = {
     submittedAt: { type: 'string', format: 'date-time' },
     status: { type: 'string', enum: ['PENDING_RECEIPT', 'RECONCILED'] },
     persisted: { type: 'boolean' },
-    persistenceMode: { type: 'string', enum: ['CONTRACT_PLACEHOLDER'] },
+    persistenceMode: { type: 'string', enum: ['CONTRACT_PLACEHOLDER', 'POSTGRES'] },
     createdAt: { type: 'string', format: 'date-time' },
+    updatedAt: { type: 'string', format: 'date-time' },
   },
 } as const;
 export const createStockSnapshotRouteSchema = {
@@ -95,6 +101,7 @@ export const createStockSnapshotRouteSchema = {
     409: errorResponseSchema,
     415: errorResponseSchema,
     422: errorResponseSchema,
+    503: errorResponseSchema,
   },
 } as const;
 export const createWarehouseReceiptBodySchema = {
@@ -175,8 +182,9 @@ export const warehouseReceiptResponseSchema = {
       },
     },
     persisted: { type: 'boolean' },
-    persistenceMode: { type: 'string', enum: ['CONTRACT_PLACEHOLDER'] },
+    persistenceMode: { type: 'string', enum: ['CONTRACT_PLACEHOLDER', 'POSTGRES'] },
     createdAt: { type: 'string', format: 'date-time' },
+    updatedAt: { type: 'string', format: 'date-time' },
   },
 } as const;
 export const createWarehouseReceiptRouteSchema = {
@@ -190,5 +198,23 @@ export const createWarehouseReceiptRouteSchema = {
     409: errorResponseSchema,
     415: errorResponseSchema,
     422: errorResponseSchema,
+    503: errorResponseSchema,
+  },
+} as const;
+export const getStockSnapshotParamsSchema = {
+  type: 'object',
+  required: ['snapshotId'],
+  additionalProperties: false,
+  properties: {
+    snapshotId: { type: 'string', minLength: 1, maxLength: 64, pattern: NON_BLANK_PATTERN },
+  },
+} as const;
+export const getStockSnapshotRouteSchema = {
+  params: getStockSnapshotParamsSchema,
+  response: {
+    200: stockSnapshotResponseSchema,
+    400: errorResponseSchema,
+    404: errorResponseSchema,
+    503: errorResponseSchema,
   },
 } as const;
