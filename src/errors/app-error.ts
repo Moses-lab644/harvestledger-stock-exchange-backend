@@ -2,6 +2,7 @@ export type AppErrorCode =
   | 'VALIDATION_ERROR'
   | 'PAYLOAD_TOO_LARGE'
   | 'UNSUPPORTED_MEDIA_TYPE'
+  | 'SNAPSHOT_NOT_FOUND'
   | 'CONFLICT'
   | 'IDEMPOTENCY_KEY_REUSED'
   | 'UNPROCESSABLE_ENTITY'
@@ -42,6 +43,17 @@ export class ValidationAppError extends AppError {
     });
   }
 }
+export class NotFoundAppError extends AppError {
+  constructor(publicMessage = 'Stock snapshot not found', diagnosticDetail?: string) {
+    super({
+      statusCode: 404,
+      code: 'SNAPSHOT_NOT_FOUND',
+      publicMessage,
+      diagnosticDetail,
+    });
+  }
+}
+
 export class UnsupportedMediaTypeAppError extends AppError {
   constructor(publicMessage = 'Unsupported Media Type: expected application/json') {
     super({

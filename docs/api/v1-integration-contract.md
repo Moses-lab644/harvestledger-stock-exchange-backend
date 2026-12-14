@@ -56,3 +56,20 @@ Outcomes:
 - Any validation failure: `400` with error code `VALIDATION_ERROR`.
 
 Current limitation: key tracking is process-local (`src/services/idempotency.ts`) and the persistence adapter is still the contract placeholder (`persisted: false`). The durable counterpart is the `idempotency_records` table (`request_fingerprint`), which the PostgreSQL write adapter will use.
+### 3.3 `GET /api/v1/stock-snapshots/:snapshotId` (Subsequent Read & Diagnostics Lookup)
+- **Response (`200 OK`, `persisted: true`):** Returns the stored snapshot record from `stock_snapshots`, including the persisted `sourceMessageId`, `sourceVersion`, `supplierId`, `warehouseId`, `sku`, `unit`, `reportedQuantity`, `submittedAt`, `status`, and `createdAt`.
+- **Missing Snapshot (`404 Not Found`):** Returns `{ "error": { "code": "SNAPSHOT_NOT_FOUND", "message": "Stock snapshot '...' was not found" } }`.
+- **Unconfigured Storage (`503 Service Unavailable`):** Returns `{ "error": { "code": "DEPENDENCY_UNAVAILABLE", "message": "Service dependency unavailable" } }`.
+### 3.4 Duplicate Identity Defense: `Idempotency-Key` vs. Supplier-Scoped `sourceMessageId`
+- **Transport Retry (`Idempotency-Key` + identical payload):** Resolved from `idempotency_records` (`idempotency_key` PK + `request_fingerprint` SHA-256) and returns `200 OK` with the original snapshot without inserting a second row.
+- **Conflicting Reuse (`Idempotency-Key` + modified payload):** Rejected with `409 Conflict` (`IDEMPOTENCY_KEY_REUSED`); transaction rolls back and zero rows are written.
+- **Same Supplier Re-Sending `sourceMessageId` Under a New `Idempotency-Key`:** Enforced by `uq_snapshots_source_msg UNIQUE (supplier_id, source_message_id)` and rejected with `409 Conflict` (`CONFLICT`).
+- **Distinct Suppliers Reporting the Same `sourceMessageId`:** Permitted (`201 Created`) because `sourceMessageId` uniqueness is scoped per supplier (`(supplier_id, source_message_id)`), preventing cross-supplier identifier collisions.### 3.3 `GET /api/v1/stock-snapshots/:snapshotId` (Subsequent Read & Diagnostics Lookup)
+- **Response (`200 OK`, `persisted: true`):** Returns the stored snapshot record from `stock_snapshots`, including the persisted `sourceMessageId`, `sourceVersion`, `supplierId`, `warehouseId`, `sku`, `unit`, `reportedQuantity`, `submittedAt`, `status`, and `createdAt`.
+- **Missing Snapshot (`404 Not Found`):** Returns `{ "error": { "code": "SNAPSHOT_NOT_FOUND", "message": "Stock snapshot '...' was not found" } }`.
+- **Unconfigured Storage (`503 Service Unavailable`):** Returns `{ "error": { "code": "DEPENDENCY_UNAVAILABLE", "message": "Service dependency unavailable" } }`.
+### 3.4 Duplicate Identity Defense: `Idempotency-Key` vs. Supplier-Scoped `sourceMessageId`
+- **Transport Retry (`Idempotency-Key` + identical payload):** Resolved from `idempotency_records` (`idempotency_key` PK + `request_fingerprint` SHA-256) and returns `200 OK` with the original snapshot without inserting a second row.
+- **Conflicting Reuse (`Idempotency-Key` + modified payload):** Rejected with `409 Conflict` (`IDEMPOTENCY_KEY_REUSED`); transaction rolls back and zero rows are written.
+- **Same Supplier Re-Sending `sourceMessageId` Under a New `Idempotency-Key`:** Enforced by `uq_snapshots_source_msg UNIQUE (supplier_id, source_message_id)` and rejected with `409 Conflict` (`CONFLICT`).
+- **Distinct Suppliers Reporting the Same `sourceMessageId`:** Permitted (`201 Created`) because `sourceMessageId` uniqueness is scoped per supplier (`(supplier_id, source_message_id)`), preventing cross-supplier identifier collisions.

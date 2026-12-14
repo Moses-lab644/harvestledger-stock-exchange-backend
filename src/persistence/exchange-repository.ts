@@ -65,6 +65,7 @@ export interface StoredWarehouseReceiptRecord {
 export interface StockSnapshotRepository {
   saveSnapshot(input: CreateStockSnapshotRecordInput): Promise<StoredStockSnapshotRecord>;
   saveSnapshotIdempotent?(input: CreateStockSnapshotRecordInput): Promise<{ record: StoredStockSnapshotRecord; replayed: boolean }>;
+  findSnapshotById?(snapshotId: string): Promise<StoredStockSnapshotRecord | null>;
 }
 /**
  * PostgreSQL-oriented persistence boundary for transactional receipt intake,
@@ -93,6 +94,11 @@ export class PlaceholderExchangePersistence implements ExchangePersistenceBounda
     async saveSnapshotIdempotent() {
       throw new DependencyUnavailableAppError(
         'Durable PostgreSQL persistence is required to accept stock snapshots',
+      );
+    },
+    async findSnapshotById() {
+      throw new DependencyUnavailableAppError(
+        'Durable PostgreSQL persistence is required to read stock snapshots',
       );
     },
   };
@@ -142,6 +148,7 @@ export class PostgresExchangePersistence implements ExchangePersistenceBoundary 
     this.snapshots = {
       saveSnapshot: async (input) => (await this.persistSnapshot(input)).record,
       saveSnapshotIdempotent: async (input) => this.persistSnapshot(input),
+      findSnapshotById: async (snapshotId) => this.lookupSnapshotById(snapshotId),
     };
     this.receipts = new PlaceholderExchangePersistence().receipts;
   }
@@ -208,10 +215,38 @@ export class PostgresExchangePersistence implements ExchangePersistenceBoundary 
       const pgErr = err as { code?: string; constraint?: string };
       if (pgErr?.code === '23505') throw new ConflictAppError('A stock snapshot with this sourceMessageId already exists for the supplier', pgErr.constraint);
       if (pgErr?.code === '23503') throw new UnprocessableDomainAppError('Unknown supplierId, warehouseId, sku, or unauthorized supplier-product pairing', pgErr.constraint);
-      if (pgErr?.code === '22003') throw new UnprocessableDomainAppError('Numeric quantity exceeds storage column range', pgErr.constraint);
+      if (pgErr?.code === '22003' || pgErr?.code === '23514') throw new UnprocessableDomainAppError('Stock snapshot violates database domain invariants', pgErr.constraint);
       throw err;
     } finally {
       client.release?.();
     }
+  }
+  private async lookupSnapshotById(snapshotId: string): Promise<StoredStockSnapshotRecord | null> {
+    const res = (await this.pool.query(
+      `SELECT snapshot_id, supplier_id, sku, source_message_id, source_version,
+              warehouse_id, unit, reported_quantity, submitted_at, status, created_at
+       FROM stock_snapshots
+       WHERE snapshot_id = $1`,
+      [snapshotId],
+    )) as { rows?: Record<string, unknown>[] };
+    const row = res.rows?.[0];
+    if (!row) {
+      return null;
+    }
+    return {
+      snapshotId: String(row.snapshot_id),
+      sourceMessageId: String(row.source_message_id),
+      sourceVersion: String(row.source_version),
+      supplierId: String(row.supplier_id),
+      warehouseId: String(row.warehouse_id),
+      sku: String(row.sku),
+      unit: String(row.unit),
+      reportedQuantity: Number(row.reported_quantity),
+      submittedAt: row.submitted_at instanceof Date ? row.submitted_at.toISOString() : String(row.submitted_at),
+      status: row.status as 'PENDING_RECEIPT' | 'RECONCILED',
+      persisted: true,
+      persistenceMode: 'POSTGRES',
+      createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+    };
   }
 }

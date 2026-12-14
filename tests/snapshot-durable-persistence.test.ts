@@ -169,9 +169,65 @@ describe('Durable stock snapshot persistence and cross-process idempotency again
         });
         expect(missingIdRes.statusCode).toBe(400);
         expect(missingIdRes.json().error.code).toBe('VALIDATION_ERROR');
-        // 4. Confirm only 1 new snapshot row was created in PostgreSQL
+        // 3b. Subsequent read via GET /api/v1/stock-snapshots/:snapshotId returns persisted sourceMessageId; unknown ID returns 404
+        const getRes = await app2.inject({
+          method: 'GET',
+          url: `/api/v1/stock-snapshots/${created.snapshotId}`,
+        });
+        expect(getRes.statusCode).toBe(200);
+        expect(getRes.json()).toMatchObject({
+          snapshotId: created.snapshotId,
+          sourceMessageId: validPayload.sourceMessageId,
+          supplierId: validPayload.supplierId,
+          sku: validPayload.sku,
+          reportedQuantity: validPayload.reportedQuantity,
+          persisted: true,
+          persistenceMode: 'POSTGRES',
+        });
+        const getMissingRes = await app2.inject({
+          method: 'GET',
+          url: '/api/v1/stock-snapshots/snap_does_not_exist_999',
+        });
+        expect(getMissingRes.statusCode).toBe(404);
+        expect(getMissingRes.json().error.code).toBe('SNAPSHOT_NOT_FOUND');
+        // 3c. Same supplier (sup_gvp_001) with a NEW Idempotency-Key but duplicate sourceMessageId is rejected by uq_snapshots_source_msg (409 CONFLICT)
+        const dupSourceMsgRes = await app2.inject({
+          method: 'POST',
+          url: '/api/v1/stock-snapshots',
+          headers: { 'content-type': 'application/json', 'idempotency-key': 'idem_live_pg_dup_msg' },
+          payload: validPayload,
+        });
+        expect(dupSourceMsgRes.statusCode).toBe(409);
+        expect(dupSourceMsgRes.json().error.code).toBe('CONFLICT');
+        // 3d. Distinct supplier (sup_sun_002) reporting the SAME sourceMessageId succeeds (201) because uniqueness is supplier-scoped
+        const otherSupplierRes = await app2.inject({
+          method: 'POST',
+          url: '/api/v1/stock-snapshots',
+          headers: { 'content-type': 'application/json', 'idempotency-key': 'idem_live_pg_other_sup' },
+          payload: { ...validPayload, supplierId: 'sup_sun_002', reportedQuantity: 150 },
+        });
+        expect(otherSupplierRes.statusCode).toBe(201);
+        const otherCreated = otherSupplierRes.json();
+        expect(otherCreated.sourceMessageId).toBe(validPayload.sourceMessageId);
+        expect(otherCreated.supplierId).toBe('sup_sun_002');
+        const getOtherRes = await app2.inject({
+          method: 'GET',
+          url: `/api/v1/stock-snapshots/${otherCreated.snapshotId}`,
+        });
+        expect(getOtherRes.statusCode).toBe(200);
+        expect(getOtherRes.json().sourceMessageId).toBe(validPayload.sourceMessageId);
+        // 3e. Future submittedAt violates chk_snapshots_created_after_submitted (23514 -> 422 UNPROCESSABLE_ENTITY)
+        const futureSubmittedRes = await app2.inject({
+          method: 'POST',
+          url: '/api/v1/stock-snapshots',
+          headers: { 'content-type': 'application/json', 'idempotency-key': 'idem_live_pg_future_ts' },
+          payload: { ...validPayload, sourceMessageId: 'msg_live_pg_future_ts', submittedAt: '2099-01-01T00:00:00Z' },
+        });
+        expect(futureSubmittedRes.statusCode).toBe(422);
+        expect(futureSubmittedRes.json().error.code).toBe('UNPROCESSABLE_ENTITY');
+        // 4. Confirm exactly 2 new snapshot rows were created in PostgreSQL (sup_gvp_001 + sup_sun_002)
         const afterCountRes = (await appPool.query('SELECT COUNT(*)::int AS count FROM stock_snapshots')) as { rows: Array<{ count: number }> };
-        expect(Number(afterCountRes.rows[0].count)).toBe(initialCount + 1);
+        expect(Number(afterCountRes.rows[0].count)).toBe(initialCount + 2);
       } finally {
         const cleanupClient = await rawPool.connect().catch(() => null);
         if (cleanupClient) {

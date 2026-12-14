@@ -199,3 +199,20 @@ export const createWarehouseReceiptRouteSchema = {
     503: errorResponseSchema,
   },
 } as const;
+export const getStockSnapshotParamsSchema = {
+  type: 'object',
+  required: ['snapshotId'],
+  additionalProperties: false,
+  properties: {
+    snapshotId: { type: 'string', minLength: 1, maxLength: 64, pattern: NON_BLANK_PATTERN },
+  },
+} as const;
+export const getStockSnapshotRouteSchema = {
+  params: getStockSnapshotParamsSchema,
+  response: {
+    200: stockSnapshotResponseSchema,
+    400: errorResponseSchema,
+    404: errorResponseSchema,
+    503: errorResponseSchema,
+  },
+} as const;

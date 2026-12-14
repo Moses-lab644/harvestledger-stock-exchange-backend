@@ -48,3 +48,15 @@ export function createWarehouseReceiptHandler(service: ExchangeApplicationServic
     return reply.code(201).send(result);
   };
 }
+export interface GetStockSnapshotParams {
+  snapshotId: string;
+}
+export function getStockSnapshotHandler(service: ExchangeApplicationService) {
+  return async (
+    request: FastifyRequest<{ Params: GetStockSnapshotParams }>,
+    reply: FastifyReply,
+  ) => {
+    const snapshot = await service.getStockSnapshotById(request.params.snapshotId);
+    return reply.code(200).send(snapshot);
+  };
+}
