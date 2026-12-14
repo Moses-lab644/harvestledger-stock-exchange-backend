@@ -72,4 +72,14 @@ Current limitation: key tracking is process-local (`src/services/idempotency.ts`
 - **Transport Retry (`Idempotency-Key` + identical payload):** Resolved from `idempotency_records` (`idempotency_key` PK + `request_fingerprint` SHA-256) and returns `200 OK` with the original snapshot without inserting a second row.
 - **Conflicting Reuse (`Idempotency-Key` + modified payload):** Rejected with `409 Conflict` (`IDEMPOTENCY_KEY_REUSED`); transaction rolls back and zero rows are written.
 - **Same Supplier Re-Sending `sourceMessageId` Under a New `Idempotency-Key`:** Enforced by `uq_snapshots_source_msg UNIQUE (supplier_id, source_message_id)` and rejected with `409 Conflict` (`CONFLICT`).
-- **Distinct Suppliers Reporting the Same `sourceMessageId`:** Permitted (`201 Created`) because `sourceMessageId` uniqueness is scoped per supplier (`(supplier_id, source_message_id)`), preventing cross-supplier identifier collisions.
+- **Distinct Suppliers Reporting the Same `sourceMessageId`:** Permitted (`201 Created`) because `sourceMessageId` uniqueness is scoped per supplier (`(supplier_id, source_message_id)`), preventing cross-supplier identifier collisions.### 3.5 Duplicate Identity Alternative & Correction Trade-Off
+- **Why Supplier-Scoped Message Identity (`(supplierId, sourceMessageId)` + `Idempotency-Key`) Was Chosen Over Business-Field Deduplication:**
+  - *Alternative Considered:* Deduplicating submissions purely by snapshot business fields—such as `(supplierId, warehouseId, sku, submittedAt)` or `(supplierId, warehouseId, sku, reportedQuantity, submittedAt)`.
+  - *Why Business-Field Deduplication Falls Short:* Two distinct legitimate readings with the same quantity in the same timestamp granularity cannot be distinguished from a network retry, and any correction reusing the same `(supplierId, warehouseId, sku, submittedAt)` either collides as a duplicate or silently overwrites audit history.
+- **How Corrections Reusing Business Fields Are Handled (Trade-Off):**
+  - Accepted snapshots are append-only audit records (`created_at`, `updated_at`) keyed by `(supplier_id, source_message_id)`.
+  - If a supplier submits a corrected quantity for the same `(supplierId, warehouseId, sku, submittedAt)`:
+    - Reusing the original `Idempotency-Key` with the changed payload is rejected with `409 IDEMPOTENCY_KEY_REUSED`.
+    - Reusing the original `sourceMessageId` under a new `Idempotency-Key` is rejected with `409 CONFLICT` (`uq_snapshots_source_msg`).
+    - Submitting the correction with a **new `sourceMessageId`** and a **new `Idempotency-Key`** succeeds (`201 Created`) and records a distinct traceable snapshot row.
+  - *Trade-Off:* Suppliers must generate a new `sourceMessageId` and `Idempotency-Key` for each correction even when business fields match an earlier submission, trading client key generation per correction for unambiguous audit traceability and deterministic retry safety.

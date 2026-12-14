@@ -26,8 +26,9 @@ describe('Fresh-Database Bootstrap Verification & Migration Fault Recovery', () 
       '0001_initial_schema', '0002_seed_synthetic_domain', '0003_inventory_effects_and_reconciliation',
       '0004_integrity_and_operational_indexes', '0005_baseline_schema_verification_comments',
       '0006_schema_migrations_ledger_baseline', '0007_warehouses_and_traceable_references',
+      '0008_snapshot_audit_and_constraints',
     ]);
-    expect(report.appliedCount).toBe(7);
+    expect(report.appliedCount).toBe(8);
     expect(report.pendingCount).toBe(0);
     expect(report.seedCounts).toEqual({ suppliers: 3, products: 2, warehouses: 2, supplierProducts: 3 });
     expect(report.expectedRecords).toEqual(EXPECTED_SYNTHETIC_RECORDS);
@@ -64,15 +65,15 @@ describe('Fresh-Database Bootstrap Verification & Migration Fault Recovery', () 
         expect(capturedErrorMessage).not.toContain(testPassword);
         expect(capturedErrorMessage).not.toContain(config.connectionString);
         const statusAfterFault = await getMigrationStatus(client, tempDir);
-        expect(statusAfterFault.applied).toHaveLength(7);
+        expect(statusAfterFault.applied).toHaveLength(8);
         expect(statusAfterFault.pending).toEqual(['0008_invalid_schema_fault']);
         rmSync(invalidMigrationPath, { force: true });
         const recoveryRes = await applyMigrations(client, tempDir);
         expect(recoveryRes.newlyApplied).toEqual([]);
-        expect(recoveryRes.alreadyApplied).toHaveLength(7);
+        expect(recoveryRes.alreadyApplied).toHaveLength(8);
         const recoveredSeed = await seedTraceableReferenceData(client);
         const recoveredReport = await verifyBootstrappedDatabase(client, config, tempDir, recoveryRes.newlyApplied, recoveredSeed);
-        expect(recoveredReport.appliedCount).toBe(7);
+        expect(recoveredReport.appliedCount).toBe(8);
         expect(recoveredReport.pendingCount).toBe(0);
         expect(recoveredReport.expectedRecords).toEqual(EXPECTED_SYNTHETIC_RECORDS);
         expect(recoveredReport.readiness).toEqual({ reachable: true, checked: true, reason: 'PostgreSQL connectivity verified' });

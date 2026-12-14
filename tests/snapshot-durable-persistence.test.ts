@@ -225,6 +225,44 @@ describe('Durable stock snapshot persistence and cross-process idempotency again
         });
         expect(futureSubmittedRes.statusCode).toBe(422);
         expect(futureSubmittedRes.json().error.code).toBe('UNPROCESSABLE_ENTITY');
+        const colsRes = (await appPool.query(
+          `SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'stock_snapshots' ORDER BY column_name`,
+          [schemaName],
+        )) as { rows: Array<{ column_name: string }> };
+        expect(colsRes.rows.map((r) => r.column_name)).toEqual([
+          'created_at',
+          'reported_quantity',
+          'sku',
+          'snapshot_id',
+          'source_message_id',
+          'source_version',
+          'status',
+          'submitted_at',
+          'supplier_id',
+          'unit',
+          'updated_at',
+          'warehouse_id',
+        ]);
+        // Direct database integrity checks (bypassing HTTP validation)
+        await expect(
+          appPool.query(
+            `INSERT INTO stock_snapshots (snapshot_id, supplier_id, sku, source_message_id, source_version, warehouse_id, unit, reported_quantity, submitted_at)
+             VALUES ('snap_direct_missing_sup', 'sup_missing_999', 'sku_tomato_roma_crate', 'msg_direct_1', 'v1', 'wh_ndc_014', 'crates', 10, '2026-12-09T11:00:00Z')`,
+          ),
+        ).rejects.toMatchObject({ code: '23503' });
+        await expect(
+          appPool.query(
+            `INSERT INTO stock_snapshots (snapshot_id, supplier_id, sku, source_message_id, source_version, warehouse_id, unit, reported_quantity, submitted_at)
+             VALUES ('snap_direct_missing_sku', 'sup_gvp_001', 'sku_missing_999', 'msg_direct_2', 'v1', 'wh_ndc_014', 'crates', 10, '2026-12-09T11:00:00Z')`,
+          ),
+        ).rejects.toMatchObject({ code: '23503' });
+        await expect(
+          appPool.query(
+            `INSERT INTO stock_snapshots (snapshot_id, supplier_id, sku, source_message_id, source_version, warehouse_id, unit, reported_quantity, submitted_at)
+             VALUES ('snap_direct_neg_qty', 'sup_gvp_001', 'sku_tomato_roma_crate', 'msg_direct_3', 'v1', 'wh_ndc_014', 'crates', -5, '2026-12-09T11:00:00Z')`,
+          ),
+        ).rejects.toMatchObject({ code: '23514' });
+
         // 4. Confirm exactly 2 new snapshot rows were created in PostgreSQL (sup_gvp_001 + sup_sun_002)
         const afterCountRes = (await appPool.query('SELECT COUNT(*)::int AS count FROM stock_snapshots')) as { rows: Array<{ count: number }> };
         expect(Number(afterCountRes.rows[0].count)).toBe(initialCount + 2);

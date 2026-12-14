@@ -87,6 +87,7 @@ export const stockSnapshotResponseSchema = {
     persisted: { type: 'boolean' },
     persistenceMode: { type: 'string', enum: ['CONTRACT_PLACEHOLDER', 'POSTGRES'] },
     createdAt: { type: 'string', format: 'date-time' },
+    updatedAt: { type: 'string', format: 'date-time' },
   },
 } as const;
 export const createStockSnapshotRouteSchema = {
@@ -183,6 +184,7 @@ export const warehouseReceiptResponseSchema = {
     persisted: { type: 'boolean' },
     persistenceMode: { type: 'string', enum: ['CONTRACT_PLACEHOLDER', 'POSTGRES'] },
     createdAt: { type: 'string', format: 'date-time' },
+    updatedAt: { type: 'string', format: 'date-time' },
   },
 } as const;
 export const createWarehouseReceiptRouteSchema = {

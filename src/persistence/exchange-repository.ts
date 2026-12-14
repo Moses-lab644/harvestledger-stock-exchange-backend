@@ -23,6 +23,7 @@ export interface StoredStockSnapshotRecord {
   persisted: boolean;
   persistenceMode: 'CONTRACT_PLACEHOLDER' | 'POSTGRES';
   createdAt: string;
+  updatedAt?: string;
 }
 export interface CreateWarehouseReceiptRecordInput {
   idempotencyKey?: string;
@@ -57,6 +58,7 @@ export interface StoredWarehouseReceiptRecord {
   persisted: boolean;
   persistenceMode: 'CONTRACT_PLACEHOLDER' | 'POSTGRES';
   createdAt: string;
+  updatedAt?: string;
 }
 /**
  * PostgreSQL-oriented persistence boundary for stock snapshot intake.
@@ -182,7 +184,7 @@ export class PostgresExchangePersistence implements ExchangePersistenceBoundary 
       const ins = await client.query(
         `INSERT INTO stock_snapshots (snapshot_id, supplier_id, sku, source_message_id, source_version, warehouse_id, unit, reported_quantity, submitted_at, status)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz, 'PENDING_RECEIPT')
-         RETURNING snapshot_id, supplier_id, sku, source_message_id, source_version, warehouse_id, unit, reported_quantity, submitted_at, status, created_at`,
+         RETURNING snapshot_id, supplier_id, sku, source_message_id, source_version, warehouse_id, unit, reported_quantity, submitted_at, status, created_at, updated_at, updated_at`,
         [snapshotId, input.supplierId, input.sku, input.sourceMessageId, input.sourceVersion, input.warehouseId, input.unit, input.reportedQuantity, input.submittedAt],
       );
       const row = ins.rows?.[0];
@@ -201,6 +203,7 @@ export class PostgresExchangePersistence implements ExchangePersistenceBoundary 
         persisted: true,
         persistenceMode: 'POSTGRES',
         createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+        updatedAt: row.updated_at ? (row.updated_at instanceof Date ? row.updated_at.toISOString() : String(row.updated_at)) : undefined,
       };
       if (idempotencyKey) {
         await client.query(
@@ -224,7 +227,7 @@ export class PostgresExchangePersistence implements ExchangePersistenceBoundary 
   private async lookupSnapshotById(snapshotId: string): Promise<StoredStockSnapshotRecord | null> {
     const res = (await this.pool.query(
       `SELECT snapshot_id, supplier_id, sku, source_message_id, source_version,
-              warehouse_id, unit, reported_quantity, submitted_at, status, created_at
+              warehouse_id, unit, reported_quantity, submitted_at, status, created_at, updated_at
        FROM stock_snapshots
        WHERE snapshot_id = $1`,
       [snapshotId],
@@ -247,6 +250,7 @@ export class PostgresExchangePersistence implements ExchangePersistenceBoundary 
       persisted: true,
       persistenceMode: 'POSTGRES',
       createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+        updatedAt: row.updated_at ? (row.updated_at instanceof Date ? row.updated_at.toISOString() : String(row.updated_at)) : undefined,
     };
   }
 }
