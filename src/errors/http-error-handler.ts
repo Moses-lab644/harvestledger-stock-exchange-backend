@@ -153,6 +153,8 @@ export function registerCentralErrorHandling(app: FastifyInstance): void {
       /^[0-9A-Z]{5}$/.test(String((err as { code?: unknown }).code))
         ? String((err as { code?: unknown }).code)
         : undefined;
+    const rawOp = (err as { operation?: unknown })?.operation;
+    const operation = typeof rawOp === 'string' && rawOp.trim().length > 0 ? sanitizeDiagnosticText(rawOp.trim()) : undefined;
     const requestContext = extractSafeSnapshotMetadata(request.body);
     const logPayload = {
       requestId: request.id,
@@ -162,6 +164,7 @@ export function registerCentralErrorHandling(app: FastifyInstance): void {
       errorCode: mapped.code,
       errorType: mapped.errorType,
       diagnosticDetail: mapped.diagnosticDetail,
+      ...(operation ? { operation } : {}),
       ...(pgCode ? { pgCode } : {}),
       ...(requestContext ? { requestContext } : {}),
     };

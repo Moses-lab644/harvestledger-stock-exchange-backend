@@ -135,3 +135,33 @@ Verified against an isolated migrated PostgreSQL schema (`0001_initial_schema` t
  Test Files  22 passed | 3 skipped (25)
       Tests  119 passed | 11 skipped (130)
 ```
+### 5. Snapshot Ingestion Workflow, Concurrent Retries & Failure Diagnostics Verification (`sprint/month-04-1-0e355525`)
+Verified end-to-end across HTTP boundary, `ExchangeApplicationService`, `PostgresExchangePersistence`, and centralized error diagnostics:
+- Accepted new synthetic snapshot returns `201 Created` (`status: "PENDING_RECEIPT"`, `persisted: true`, `persistenceMode: "POSTGRES"`) and writes 1 row to `stock_snapshots`.
+- Sequential and concurrent overlapping retries on the same `Idempotency-Key` return `200 OK` with the original `snapshotId` and add zero extra rows; conflicting payload reuse returns `409 IDEMPOTENCY_KEY_REUSED`; duplicate `sourceMessageId` on a new key returns `409 CONFLICT`.
+- Unknown `supplierId` and unknown `sku` each return `422 UNPROCESSABLE_ENTITY` without adding a row.
+- Unexpected PostgreSQL failure returns generic `500 INTERNAL_SERVER_ERROR` (`"Internal Server Error"`) while structured logs capture `requestId`, `operation: "PostgresExchangePersistence.persistSnapshot"`, `pgCode`, and non-sensitive `requestContext` (`supplierId`, `warehouseId`, `sku`, `sourceMessageId`).
+```text
+\$ npx vitest run tests/snapshot-ingestion-outcomes.test.ts
+ ✓ tests/snapshot-ingestion-outcomes.test.ts (2 tests)
+   ✓ Stock snapshot ingestion workflow state table & failure diagnostics (/api/v1/stock-snapshots) (2)
+     ✓ verifies end-to-end acceptance, sequential and overlapping retries, conflicting reuse, and unknown supplier/product rejections in PostgreSQL
+     ✓ returns a generic 500 response on unexpected database failures while recording operation name and non-sensitive diagnostics
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+```
+### 5. Snapshot Ingestion Workflow, Concurrent Retries & Failure Diagnostics Verification (`sprint/month-04-1-0e355525`)
+Verified end-to-end across HTTP boundary, `ExchangeApplicationService`, `PostgresExchangePersistence`, and centralized error diagnostics:
+- Accepted new synthetic snapshot returns `201 Created` (`status: "PENDING_RECEIPT"`, `persisted: true`, `persistenceMode: "POSTGRES"`) and writes 1 row to `stock_snapshots`.
+- Sequential and concurrent overlapping retries on the same `Idempotency-Key` return `200 OK` with the original `snapshotId` and add zero extra rows; conflicting payload reuse returns `409 IDEMPOTENCY_KEY_REUSED`; duplicate `sourceMessageId` on a new key returns `409 CONFLICT`.
+- Unknown `supplierId` and unknown `sku` each return `422 UNPROCESSABLE_ENTITY` without adding a row.
+- Unexpected PostgreSQL failure returns generic `500 INTERNAL_SERVER_ERROR` (`"Internal Server Error"`) while structured logs capture `requestId`, `operation: "PostgresExchangePersistence.persistSnapshot"`, `pgCode`, and non-sensitive `requestContext` (`supplierId`, `warehouseId`, `sku`, `sourceMessageId`).
+```text
+\$ npx vitest run tests/snapshot-ingestion-outcomes.test.ts
+ ✓ tests/snapshot-ingestion-outcomes.test.ts (2 tests)
+   ✓ Stock snapshot ingestion workflow state table & failure diagnostics (/api/v1/stock-snapshots) (2)
+     ✓ verifies end-to-end acceptance, sequential and overlapping retries, conflicting reuse, and unknown supplier/product rejections in PostgreSQL
+     ✓ returns a generic 500 response on unexpected database failures while recording operation name and non-sensitive diagnostics
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+```

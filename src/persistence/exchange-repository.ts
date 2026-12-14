@@ -219,19 +219,30 @@ export class PostgresExchangePersistence implements ExchangePersistenceBoundary 
       if (pgErr?.code === '23505') throw new ConflictAppError('A stock snapshot with this sourceMessageId already exists for the supplier', pgErr.constraint);
       if (pgErr?.code === '23503') throw new UnprocessableDomainAppError('Unknown supplierId, warehouseId, sku, or unauthorized supplier-product pairing', pgErr.constraint);
       if (pgErr?.code === '22003' || pgErr?.code === '23514') throw new UnprocessableDomainAppError('Stock snapshot violates database domain invariants', pgErr.constraint);
+      if (err && typeof err === 'object' && !(err instanceof Error && 'statusCode' in err)) {
+        (err as { operation?: string }).operation = 'PostgresExchangePersistence.persistSnapshot';
+      }
       throw err;
     } finally {
       client.release?.();
     }
   }
   private async lookupSnapshotById(snapshotId: string): Promise<StoredStockSnapshotRecord | null> {
-    const res = (await this.pool.query(
+    let res: { rows?: Record<string, unknown>[] };
+    try {
+      res = (await this.pool.query(
       `SELECT snapshot_id, supplier_id, sku, source_message_id, source_version,
               warehouse_id, unit, reported_quantity, submitted_at, status, created_at, updated_at
        FROM stock_snapshots
        WHERE snapshot_id = $1`,
       [snapshotId],
     )) as { rows?: Record<string, unknown>[] };
+    } catch (err) {
+      if (err && typeof err === 'object') {
+        (err as { operation?: string }).operation = 'PostgresExchangePersistence.lookupSnapshotById';
+      }
+      throw err;
+    }
     const row = res.rows?.[0];
     if (!row) {
       return null;
