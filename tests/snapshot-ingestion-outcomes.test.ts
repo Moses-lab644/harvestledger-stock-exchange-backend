@@ -222,12 +222,6 @@ describe('Stock snapshot ingestion workflow state table & failure diagnostics (/
       operation: 'PostgresExchangePersistence.persistSnapshot',
       pgCode: '57P01',
       diagnosticDetail: 'Unexpected database failure (SQLSTATE 57P01)',
-      requestContext: {
-        supplierId: 'sup_gvp_001',
-        warehouseId: 'wh_ndc_014',
-        sku: 'sku_tomato_roma_crate',
-        sourceMessageId: 'msg_gvp_20261214_401',
-      },
     });
     expect(JSON.stringify(logs)).not.toContain('topsecret');
     expect(JSON.stringify(logs)).not.toContain('idem_db_crash_secret_401');
@@ -264,7 +258,11 @@ describe('Stock snapshot ingestion workflow state table & failure diagnostics (/
         'idempotency-key': 'idem_conn_fail_401',
         'x-request-id': 'req-conn-fail-401',
       },
-      payload: validSnapshot,
+      payload: {
+        ...validSnapshot,
+        sourceMessageId: 'SENSITIVE_CLIENT_MARKER_999',
+        supplierId: 'SENSITIVE_SUPPLIER_MARKER_888',
+      },
     });
     expect(res.statusCode).toBe(500);
     expect(res.headers['x-request-id']).toBe('req-conn-fail-401');
@@ -277,6 +275,7 @@ describe('Stock snapshot ingestion workflow state table & failure diagnostics (/
     expect(res.body).not.toContain('ECONNREFUSED');
     expect(res.body).not.toContain('supersecret');
     expect(res.body).not.toContain('10.0.1.42');
+    expect(res.body).not.toContain('SENSITIVE_CLIENT_MARKER_999');
     const errorLog = logs.find((l) => l.requestId === 'req-conn-fail-401' && l.errorCode === 'INTERNAL_SERVER_ERROR');
     expect(errorLog).toMatchObject({
       requestId: 'req-conn-fail-401',
@@ -285,13 +284,9 @@ describe('Stock snapshot ingestion workflow state table & failure diagnostics (/
       statusCode: 500,
       errorCode: 'INTERNAL_SERVER_ERROR',
       operation: 'PostgresExchangePersistence.persistSnapshot',
-      requestContext: {
-        supplierId: 'sup_gvp_001',
-        warehouseId: 'wh_ndc_014',
-        sku: 'sku_tomato_roma_crate',
-        sourceMessageId: 'msg_gvp_20261214_401',
-      },
     });
     expect(JSON.stringify(logs)).not.toContain('supersecret');
+    expect(JSON.stringify(logs)).not.toContain('SENSITIVE_CLIENT_MARKER_999');
+    expect(JSON.stringify(logs)).not.toContain('SENSITIVE_SUPPLIER_MARKER_888');
   });
 });

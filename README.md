@@ -140,7 +140,7 @@ Verified end-to-end across HTTP boundary, `ExchangeApplicationService`, `Postgre
 - Accepted new synthetic snapshot returns `201 Created` (`status: "PENDING_RECEIPT"`, `persisted: true`, `persistenceMode: "POSTGRES"`) and writes 1 row to `stock_snapshots`.
 - Sequential and concurrent overlapping retries on the same `Idempotency-Key` return `200 OK` with the original `snapshotId` and add zero extra rows; conflicting payload reuse returns `409 IDEMPOTENCY_KEY_REUSED`; duplicate `sourceMessageId` on a new key returns `409 CONFLICT`.
 - Unknown `supplierId` and unknown `sku` each return `422 UNPROCESSABLE_ENTITY` without adding a row.
-- Unexpected PostgreSQL failure returns generic `500 INTERNAL_SERVER_ERROR` (`"Internal Server Error"`) while structured logs capture `requestId`, `operation: "PostgresExchangePersistence.persistSnapshot"`, `pgCode`, and non-sensitive `requestContext` (`supplierId`, `warehouseId`, `sku`, `sourceMessageId`).
+- Unexpected PostgreSQL failure returns generic `500 INTERNAL_SERVER_ERROR` (`"Internal Server Error"`) while structured logs capture `requestId`, `operation: "PostgresExchangePersistence.persistSnapshot"`, `pgCode`, and `pgCode` without logging untrusted client-supplied body fields.
 ```text
 \$ npx vitest run tests/snapshot-ingestion-outcomes.test.ts
  ✓ tests/snapshot-ingestion-outcomes.test.ts (2 tests)
@@ -155,7 +155,7 @@ Verified end-to-end across HTTP boundary, `ExchangeApplicationService`, `Postgre
 - Accepted new synthetic snapshot returns `201 Created` (`status: "PENDING_RECEIPT"`, `persisted: true`, `persistenceMode: "POSTGRES"`) and writes 1 row to `stock_snapshots`.
 - Sequential and concurrent overlapping retries on the same `Idempotency-Key` return `200 OK` with the original `snapshotId` and add zero extra rows; conflicting payload reuse returns `409 IDEMPOTENCY_KEY_REUSED`; duplicate `sourceMessageId` on a new key returns `409 CONFLICT`.
 - Unknown `supplierId` and unknown `sku` each return `422 UNPROCESSABLE_ENTITY` without adding a row.
-- Unexpected PostgreSQL failure returns generic `500 INTERNAL_SERVER_ERROR` (`"Internal Server Error"`) while structured logs capture `requestId`, `operation: "PostgresExchangePersistence.persistSnapshot"`, `pgCode`, and non-sensitive `requestContext` (`supplierId`, `warehouseId`, `sku`, `sourceMessageId`).
+- Unexpected PostgreSQL failure returns generic `500 INTERNAL_SERVER_ERROR` (`"Internal Server Error"`) while structured logs capture `requestId`, `operation: "PostgresExchangePersistence.persistSnapshot"`, `pgCode`, and `pgCode` without logging untrusted client-supplied body fields.
 ```text
 \$ npx vitest run tests/snapshot-ingestion-outcomes.test.ts
  ✓ tests/snapshot-ingestion-outcomes.test.ts (2 tests)

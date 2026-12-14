@@ -111,20 +111,7 @@ function mapUnknownError(err: unknown): MappedHttpError {
     diagnosticDetail: safeDetail,
   };
 }
-function extractSafeSnapshotMetadata(body: unknown): Record<string, string> | undefined {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    return undefined;
-  }
-  const record = body as Record<string, unknown>;
-  const safe: Record<string, string> = {};
-  for (const key of ['supplierId', 'warehouseId', 'sku', 'sourceMessageId', 'sourceVersion'] as const) {
-    const val = record[key];
-    if (typeof val === 'string' && val.trim().length > 0 && val.length <= 128) {
-      safe[key] = sanitizeDiagnosticText(val.trim());
-    }
-  }
-  return Object.keys(safe).length > 0 ? safe : undefined;
-}
+
 /**
  * Installs centralized global error and not-found handling at the Fastify
  * application boundary so every failure returns a stable, non-leaky contract
@@ -155,7 +142,6 @@ export function registerCentralErrorHandling(app: FastifyInstance): void {
         : undefined;
     const rawOp = (err as { operation?: unknown })?.operation;
     const operation = typeof rawOp === 'string' && rawOp.trim().length > 0 ? sanitizeDiagnosticText(rawOp.trim()) : undefined;
-    const requestContext = extractSafeSnapshotMetadata(request.body);
     const logPayload = {
       requestId: request.id,
       method: request.method,
@@ -166,7 +152,6 @@ export function registerCentralErrorHandling(app: FastifyInstance): void {
       diagnosticDetail: mapped.diagnosticDetail,
       ...(operation ? { operation } : {}),
       ...(pgCode ? { pgCode } : {}),
-      ...(requestContext ? { requestContext } : {}),
     };
     if (mapped.statusCode >= 500) {
       request.log.error(logPayload, 'Request failed with server or dependency error');
