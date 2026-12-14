@@ -114,3 +114,24 @@ Verified against an isolated migrated PostgreSQL schema (`0001_initial_schema` t
  Test Files  1 passed (1)
       Tests  2 passed (2)
 ```
+### 4. Durable PostgreSQL Snapshot Persistence & Fail-Safe Verification (`sprint/month-04-1-0e355525`)
+Verified against an isolated migrated PostgreSQL schema (`0001_initial_schema` through `0008_snapshot_audit_and_constraints`) and unconfigured startup mode:
+- **Complete `stock_snapshots` & `idempotency_records` Migration Definitions (`0001`, `0004`, `0007`, `0008`):**
+  - `stock_snapshots`: `snapshot_id VARCHAR(64) PRIMARY KEY`, `supplier_id VARCHAR(64) NOT NULL`, `sku VARCHAR(64) NOT NULL`, `source_message_id VARCHAR(128) NOT NULL`, `source_version VARCHAR(64) NOT NULL`, `warehouse_id VARCHAR(64) NOT NULL`, `unit VARCHAR(32) NOT NULL`, `reported_quantity INTEGER NOT NULL CHECK (reported_quantity >= 0)`, `submitted_at TIMESTAMPTZ NOT NULL`, `status VARCHAR(24) NOT NULL CHECK (status IN ('PENDING_RECEIPT', 'RECONCILED'))`, `created_at TIMESTAMPTZ NOT NULL DEFAULT NOW() CHECK (created_at >= submitted_at)`, `updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW() CHECK (updated_at >= created_at)`.
+  - Referential & Uniqueness Constraints: `fk_snapshots_membership FOREIGN KEY (supplier_id, sku) REFERENCES supplier_products (supplier_id, sku)` (where `supplier_products` references `suppliers(supplier_id)` and `products(sku)` with `ON DELETE RESTRICT`), `fk_stock_snapshots_warehouse FOREIGN KEY (warehouse_id) REFERENCES warehouses (warehouse_id)`, `uq_snapshots_source_msg UNIQUE (supplier_id, source_message_id)`, and `idempotency_records` (`idempotency_key VARCHAR(128) PRIMARY KEY`, `endpoint`, `request_fingerprint CHAR(64) NOT NULL`, `response_status`, `response_body JSONB`, `resource_id`).
+- **Live PostgreSQL Integration & Direct-DB Verification Results:**
+  - Confirmed `information_schema.columns` exposes all 12 required columns including `created_at` and `updated_at`.
+  - Confirmed `POST /api/v1/stock-snapshots` (`201 Created`) persists `sourceMessageId` and returns it on subsequent `GET /api/v1/stock-snapshots/:snapshotId` (`200 OK`, with `404 SNAPSHOT_NOT_FOUND` for unknown IDs).
+  - Confirmed retry (`200 OK`), conflicting `Idempotency-Key` reuse (`409 IDEMPOTENCY_KEY_REUSED`), same-supplier duplicate `sourceMessageId` (`409 CONFLICT`), distinct-supplier same `sourceMessageId` (`201 Created`), and direct SQL rejections for missing supplier (`23503`), missing product (`23503`), and negative `reported_quantity` (`23514`).
+```text
+\$ npx vitest run tests/snapshot-durable-persistence.test.ts
+ ✓ tests/snapshot-durable-persistence.test.ts (2 tests) 1653ms
+   ✓ Durable stock snapshot persistence and cross-process idempotency against migrated PostgreSQL (2)
+     ✓ refuses to accept stock snapshots when durable PostgreSQL persistence is not configured (503 DEPENDENCY_UNAVAILABLE) 624ms
+     ✓ stores accepted snapshot with sourceMessageId, enforces cross-restart idempotency, and rejects inconsistent supplier-product identity in PostgreSQL 1026ms
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+\$ npm test
+ Test Files  22 passed | 3 skipped (25)
+      Tests  119 passed | 11 skipped (130)
+```
