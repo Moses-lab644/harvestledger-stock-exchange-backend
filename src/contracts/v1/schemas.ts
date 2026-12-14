@@ -1,7 +1,7 @@
 export const API_V1_PREFIX = '/api/v1' as const;
 export const IDENTIFIER_PATTERN = '^[A-Za-z0-9][A-Za-z0-9._:-]*$';
 export const IDEMPOTENCY_KEY_PATTERN = '^[A-Za-z0-9][A-Za-z0-9._:-]*$';
-export const NON_BLANK_PATTERN = '^\\S(?:.*\\S)?$';
+export const NON_BLANK_PATTERN = '\\S';
 export const MAX_REPORTED_QUANTITY = 2147483647;
 export const idempotencyHeadersSchema = {
   type: 'object',

@@ -149,7 +149,7 @@ describe('Snapshot identity validation at the /api/v1 boundary', () => {
   it('preserves /api/v1 backward compatibility for previously valid non-blank identifiers (spaces/slashes/dashes), large quantities, and legacy Idempotency-Key values', async () => {
     const { saveSnapshot, post } = createHarness();
     const res = await post(
-      { ...validBody, sourceMessageId: 'msg gvp 001', warehouseId: 'wh/ndc-01', reportedQuantity: 2147483648 },
+      { ...validBody, sourceMessageId: ' msg gvp 001 ', warehouseId: 'wh/ndc-01', reportedQuantity: 2147483648 },
       { 'idempotency-key': '-legacy/key with-chars:01' },
     );
     expect(res.statusCode).toBe(201);
