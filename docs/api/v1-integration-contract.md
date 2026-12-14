@@ -43,7 +43,7 @@ Requests are validated at the HTTP boundary before the service or persistence la
 
 | Field | Rule |
 |---|---|
-| `sourceMessageId`, `supplierId`, `warehouseId`, `sku` | 1 to 128 / 64 characters, letters, digits, `.`, `_`, `:`, `-`, starting with a letter or digit |
+| `sourceMessageId`, `supplierId`, `warehouseId`, `sku` | 1 to 128 / 64 non-blank characters (preserves existing `/api/v1` identifiers containing spaces, slashes, or dashes while rejecting blank/whitespace-only strings; narrower character rules are reserved for `/api/v2`) |
 | `sourceVersion`, `unit` | non-blank text within the length limit |
 | `reportedQuantity` | integer >= 0 (no upper bound in `/api/v1` per backward-compatibility policy; narrowing bounds is reserved for `/api/v2`) |
 | `submittedAt` | RFC 3339 date-time |

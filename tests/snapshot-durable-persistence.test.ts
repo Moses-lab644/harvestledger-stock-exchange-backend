@@ -92,6 +92,16 @@ describe('Durable stock snapshot persistence and cross-process idempotency again
         async end() {},
       };
       try {
+        // Verify migrated PostgreSQL schema constraints exist on stock_snapshots and idempotency_records
+        const constraintsRes = (await appPool.query(
+          `SELECT conname FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = $1 AND conname IN ('uq_snapshots_source_msg', 'fk_snapshots_membership', 'idempotency_records_pkey') ORDER BY conname`,
+          [schemaName],
+        )) as { rows: Array<{ conname: string }> };
+        expect(constraintsRes.rows.map((r) => r.conname)).toEqual([
+          'fk_snapshots_membership',
+          'idempotency_records_pkey',
+          'uq_snapshots_source_msg',
+        ]);
         const beforeCountRes = (await appPool.query('SELECT COUNT(*)::int AS count FROM stock_snapshots')) as { rows: Array<{ count: number }> };
         const initialCount = Number(beforeCountRes.rows[0].count);
         // 1. Valid submission persists to stock_snapshots and returns exact sourceMessageId

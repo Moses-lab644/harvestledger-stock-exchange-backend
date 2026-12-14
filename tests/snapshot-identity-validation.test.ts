@@ -76,13 +76,12 @@ describe('Snapshot identity validation at the /api/v1 boundary', () => {
     expect(saveSnapshot).not.toHaveBeenCalled();
   });
   it.each([
+    ['sourceMessageId', ''],
     ['sourceMessageId', '   '],
-    ['sourceMessageId', 'bad id'],
-    ['sourceMessageId', '-leading-dash'],
     ['sourceMessageId', 'x'.repeat(129)],
-    ['supplierId', 'sup gvp'],
-    ['warehouseId', 'wh/ndc'],
-    ['sku', 'sku;drop'],
+    ['supplierId', '   '],
+    ['warehouseId', '   '],
+    ['sku', '   '],
     ['unit', '   '],
     ['sourceVersion', ''],
     ['reportedQuantity', -1],
@@ -147,10 +146,10 @@ describe('Snapshot identity validation at the /api/v1 boundary', () => {
     expect((await post(validBody)).statusCode).toBe(201);
     expect(saveSnapshot).toHaveBeenCalledTimes(2);
   });
-  it('preserves /api/v1 backward compatibility for large quantities (> 2147483647) and legacy non-blank Idempotency-Key characters', async () => {
+  it('preserves /api/v1 backward compatibility for previously valid non-blank identifiers (spaces/slashes/dashes), large quantities, and legacy Idempotency-Key values', async () => {
     const { saveSnapshot, post } = createHarness();
     const res = await post(
-      { ...validBody, reportedQuantity: 2147483648 },
+      { ...validBody, sourceMessageId: 'msg gvp 001', warehouseId: 'wh/ndc-01', reportedQuantity: 2147483648 },
       { 'idempotency-key': '-legacy/key with-chars:01' },
     );
     expect(res.statusCode).toBe(201);

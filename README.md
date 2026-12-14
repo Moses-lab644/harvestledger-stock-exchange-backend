@@ -96,3 +96,21 @@ Expected response (`HTTP 200 OK`):
 - [Versioned Health & Discovery API Contract](docs/api/v1-health-and-readiness.md): Defines /api/v1/health and /api/v1 schemas, x-request-id correlation, structured request logging, and liveness vs. honest HTTP-only readiness semantics.
 
 - [Centralized Safe HTTP Error Handling](docs/architecture/centralized-error-handling.md): Defines the AppError hierarchy, global Fastify error/not-found handling, secret redaction, x-request-id correlation, and the client stability vs. operator diagnostics trade-off.
+### 4. Durable PostgreSQL Snapshot Persistence & Fail-Safe Verification (`sprint/month-04-1-0e355525`)
+Verified against an isolated migrated PostgreSQL schema (`0001_initial_schema` through `0007_warehouses_and_traceable_references`) and unconfigured startup mode:
+- **Migration Rules Verified (`db/migrations/0001_initial_schema.sql`, `0002_seed_synthetic_domain.sql`):**
+  - `stock_snapshots`: `snapshot_id VARCHAR(64) PRIMARY KEY`, `source_message_id VARCHAR(128) NOT NULL`, `uq_snapshots_source_msg UNIQUE (supplier_id, source_message_id)`, `fk_snapshots_membership FOREIGN KEY (supplier_id, sku) REFERENCES supplier_products (supplier_id, sku)`.
+  - `idempotency_records`: `idempotency_key VARCHAR(128) PRIMARY KEY`, `endpoint`, `request_fingerprint CHAR(64) NOT NULL`, `response_status`, `response_body JSONB`, `resource_id`.
+- **Verified Behaviors:**
+  - Unconfigured persistence fails safely with `503 DEPENDENCY_UNAVAILABLE` rather than returning a non-persisted placeholder acceptance.
+  - Valid `POST /api/v1/stock-snapshots` inserts into `stock_snapshots` and `idempotency_records`, returning `201 Created` (`persisted: true`, `persistenceMode: "POSTGRES"`) with matching `sourceMessageId` confirmed via independent SQL query.
+  - Cross-instance / post-restart replay returns `200 OK` with original `snapshotId` and `sourceMessageId`; conflicting payload reuse returns `409 IDEMPOTENCY_KEY_REUSED`; unlinked `(supplier_id, sku)` (`sup_riv_003` + `sku_tomato_roma_crate`) rolls back and returns `422 UNPROCESSABLE_ENTITY`; missing `Idempotency-Key` returns `400 VALIDATION_ERROR`, leaving snapshot row count unchanged.
+```text
+\$ npx vitest run tests/snapshot-durable-persistence.test.ts
+ ✓ tests/snapshot-durable-persistence.test.ts (2 tests) 1441ms
+   ✓ Durable stock snapshot persistence and cross-process idempotency against migrated PostgreSQL (2)
+     ✓ refuses to accept stock snapshots when durable PostgreSQL persistence is not configured (503 DEPENDENCY_UNAVAILABLE) 413ms
+     ✓ stores accepted snapshot with sourceMessageId, enforces cross-restart idempotency, and rejects inconsistent supplier-product identity in PostgreSQL 1023ms
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+```
