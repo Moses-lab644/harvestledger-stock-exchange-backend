@@ -9,12 +9,13 @@
 ## 2. Syntactic HTTP-Boundary Validation vs. Persisted-Data Business Checks
 - **Stage 1 — Active HTTP Boundary (`src/contracts/v1/schemas.ts` & `src/routes/v1/exchange.ts`):** Enforces `Content-Type: application/json` (`415 Unsupported Media Type`), required `Idempotency-Key` header, required body fields, integer types, quantity bounds (`reportedQuantity >= 0`, `receivedQuantity >= 1`), ISO-8601 `date-time`, and `additionalProperties: false` (`400 Bad Request`).
 - **Stage 2 — Planned Persisted-Data Business Checks:** Duplicate `Idempotency-Key` replay (`200 OK`), conflicting payload detection (`409 Conflict`), supplier/product existence (`404 Not Found`), and active supplier-product membership (`422 Unprocessable Entity`) will be enforced once PostgreSQL persistence is wired.
-## 3. Current Milestone Boundary (`CONTRACT_PLACEHOLDER`)
-> **Non-Persisted Placeholder Notice:** In the current milestone, `POST /api/v1/stock-snapshots` and `POST /api/v1/warehouse-receipts` return deterministic `201 Created` **non-persisted placeholder responses** explicitly marked `"persisted": false` and `"persistenceMode": "CONTRACT_PLACEHOLDER"`. No rows are written to PostgreSQL yet, and the receipt's `reconciliation` block contains synthetic placeholder values rather than a persisted snapshot lookup.
+## 3. Persistence Boundary (`POSTGRES` for Stock Snapshots; Fail-Safe `503` When Unconfigured)
+> **Durable Stock Snapshot Persistence:** `POST /api/v1/stock-snapshots` requires a configured PostgreSQL persistence boundary (`PostgresExchangePersistence`). When PostgreSQL is configured, accepted snapshots and `idempotency_records` are committed atomically and returned with `"persisted": true` and `"persistenceMode": "POSTGRES"`. When PostgreSQL is not configured, `POST /api/v1/stock-snapshots` fails safely with `503 Service Unavailable` (`DEPENDENCY_UNAVAILABLE`) rather than returning a non-persisted placeholder acceptance. (`POST /api/v1/warehouse-receipts` remains `CONTRACT_PLACEHOLDER` until the receipt persistence sprint.)
 ### 3.1 `POST /api/v1/stock-snapshots` (Producers: Supplier Integrations / Producer ERPs)
-- **Headers:** `Content-Type: application/json`, `Idempotency-Key: <non-empty string>`
+- **Headers:** `Content-Type: application/json`, `Idempotency-Key: <1..128 non-blank characters>`
 - **Body Fields:** `sourceMessageId`, `sourceVersion`, `supplierId`, `warehouseId`, `sku`, `unit`, `reportedQuantity` (`integer >= 0`), `submittedAt` (`date-time`).
-- **Placeholder Response (`201 Created`, `persisted: false`):** Returns `snapshotId`, all echoed request fields, `status: "PENDING_RECEIPT"`, `persisted: false`, `persistenceMode: "CONTRACT_PLACEHOLDER"`, and `createdAt`.
+- **Configured PostgreSQL Response (`201 Created` / `200 OK`, `persisted: true`):** Returns `snapshotId`, all stored request fields including `sourceMessageId`, `status: "PENDING_RECEIPT"`, `persisted: true`, `persistenceMode: "POSTGRES"`, and `createdAt`.
+- **Unconfigured Storage Response (`503 Service Unavailable`):** Returns `{ "error": { "code": "DEPENDENCY_UNAVAILABLE", "message": "Service dependency unavailable" } }`.
 ### 3.2 `POST /api/v1/warehouse-receipts` (Producers: Warehouse Management Systems / Dock Operators)
 - **Headers:** `Content-Type: application/json`, `Idempotency-Key: <non-empty string>`
 - **Body Fields:** `sourceMessageId`, `supplierId`, `externalReceiptRef`, `warehouseId`, `snapshotId`, `sku`, `unit`, `receivedQuantity` (`positive integer >= 1`), `receivedAt` (`date-time`).
