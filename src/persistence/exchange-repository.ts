@@ -157,9 +157,17 @@ export class PostgresExchangePersistence implements ExchangePersistenceBoundary 
   private async persistSnapshot(input: CreateStockSnapshotRecordInput): Promise<{ record: StoredStockSnapshotRecord; replayed: boolean }> {
     const idempotencyKey = input.idempotencyKey?.trim();
     const fingerprint = fingerprintPayload({ ...input, idempotencyKey: undefined });
-    const client: SqlClientLike = this.pool.connect
-      ? await this.pool.connect()
-      : { query: (sql, params) => this.pool.query(sql, params) as Promise<{ rows?: Record<string, unknown>[] }> };
+    let client: SqlClientLike;
+    try {
+      client = this.pool.connect
+        ? await this.pool.connect()
+        : { query: (sql, params) => this.pool.query(sql, params) as Promise<{ rows?: Record<string, unknown>[] }> };
+    } catch (err) {
+      if (err && typeof err === 'object' && !(err instanceof Error && 'statusCode' in err)) {
+        (err as { operation?: string }).operation = 'PostgresExchangePersistence.persistSnapshot';
+      }
+      throw err;
+    }
     try {
       await client.query('BEGIN');
       if (idempotencyKey) {

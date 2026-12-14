@@ -1,4 +1,4 @@
-﻿import { resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { Writable } from 'node:stream';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FastifyInstance } from 'fastify';
@@ -231,5 +231,67 @@ describe('Stock snapshot ingestion workflow state table & failure diagnostics (/
     });
     expect(JSON.stringify(logs)).not.toContain('topsecret');
     expect(JSON.stringify(logs)).not.toContain('idem_db_crash_secret_401');
+  });
+  it('returns a generic 500 response when pool.connect() fails while recording operation name and request correlation context', async () => {
+    const logs: Array<Record<string, unknown>> = [];
+    const stream = new Writable({
+      write(chunk, _encoding, callback) {
+        for (const line of chunk.toString('utf8').split(/\r?\n/)) {
+          if (line.trim()) logs.push(JSON.parse(line) as Record<string, unknown>);
+        }
+        callback();
+      },
+    });
+    const failingConnectPool: PostgresPoolLike & { connect: () => Promise<never> } = {
+      async query() {
+        return { rows: [] };
+      },
+      async connect() {
+        throw Object.assign(
+          new Error('connect ECONNREFUSED 10.0.1.42:5432 with password=supersecret'),
+          { code: 'ECONNREFUSED' },
+        );
+      },
+      async end() {},
+    };
+    const app = buildApp({ dbPool: failingConnectPool, logger: { stream } });
+    apps.push(app);
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v1/stock-snapshots',
+      headers: {
+        'content-type': 'application/json',
+        'idempotency-key': 'idem_conn_fail_401',
+        'x-request-id': 'req-conn-fail-401',
+      },
+      payload: validSnapshot,
+    });
+    expect(res.statusCode).toBe(500);
+    expect(res.headers['x-request-id']).toBe('req-conn-fail-401');
+    expect(res.json()).toEqual({
+      error: {
+        code: 'INTERNAL_SERVER_ERROR',
+        message: 'Internal Server Error',
+      },
+    });
+    expect(res.body).not.toContain('ECONNREFUSED');
+    expect(res.body).not.toContain('supersecret');
+    expect(res.body).not.toContain('10.0.1.42');
+    const errorLog = logs.find((l) => l.requestId === 'req-conn-fail-401' && l.errorCode === 'INTERNAL_SERVER_ERROR');
+    expect(errorLog).toMatchObject({
+      requestId: 'req-conn-fail-401',
+      method: 'POST',
+      route: '/api/v1/stock-snapshots',
+      statusCode: 500,
+      errorCode: 'INTERNAL_SERVER_ERROR',
+      operation: 'PostgresExchangePersistence.persistSnapshot',
+      requestContext: {
+        supplierId: 'sup_gvp_001',
+        warehouseId: 'wh_ndc_014',
+        sku: 'sku_tomato_roma_crate',
+        sourceMessageId: 'msg_gvp_20261214_401',
+      },
+    });
+    expect(JSON.stringify(logs)).not.toContain('supersecret');
   });
 });
