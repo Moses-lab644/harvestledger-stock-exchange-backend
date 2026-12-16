@@ -3,5 +3,6 @@ export default defineConfig({
   test: {
     fileParallelism: false,
     isolate: false,
+    testTimeout: 30000,
   },
 });

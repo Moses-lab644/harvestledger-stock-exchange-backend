@@ -189,7 +189,7 @@ describe('v1 Stock Snapshot Retry Safety, Timeout Recovery & Contract Verificati
         async end() {},
       };
       try {
-        const app = buildApp({ dbPool: appPool });
+        const app = buildApp({ dbPool: appPool, now: () => new Date('2026-12-14T12:00:00Z') });
         apps.push(app);
         const initialCountRes = (await appPool.query('SELECT COUNT(*)::int AS count FROM stock_snapshots')) as { rows: Array<{ count: number }> };
         const initialCount = Number(initialCountRes.rows[0].count);

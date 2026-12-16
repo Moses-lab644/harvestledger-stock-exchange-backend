@@ -1,4 +1,6 @@
-import { resolve } from 'node:path';
+import { copyFile, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FastifyInstance } from 'fastify';
 import { Client, Pool } from 'pg';
@@ -274,6 +276,159 @@ describe('Durable stock snapshot persistence and cross-process idempotency again
           await cleanupClient.query(`DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`).catch(() => {});
           cleanupClient.release();
         }
+        await rawPool.end();
+      }
+    },
+  );
+
+  it.skipIf(!livePgUrl)(
+    'marks pre-0009 historical snapshots as NOT_ASSESSED with NULL assessed timestamp while assessing new submissions and retries',
+    async () => {
+      const pgConfig = loadPostgresConnectionConfig({ DATABASE_URL: livePgUrl! });
+      const rawPool: Pool = createPostgresPool(pgConfig);
+      const schemaName = `test_hist_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const setupClient = await rawPool.connect();
+      try {
+        await setupClient.query(`CREATE SCHEMA "${schemaName}"`);
+        await setupClient.query(`SET search_path TO "${schemaName}"`);
+        const pre0009Dir = await mkdtemp(join(tmpdir(), 'hl-pre0009-'));
+        try {
+          const allFiles = (await readdir(resolve('db/migrations'))).filter((f) => f.endsWith('.sql') && !f.startsWith('0009_'));
+          for (const f of allFiles) {
+            await copyFile(join(resolve('db/migrations'), f), join(pre0009Dir, f));
+          }
+          await applyMigrations(setupClient, pre0009Dir, resolve('db/baseline/0001_initial_baseline.sql'));
+        } finally {
+          await rm(pre0009Dir, { recursive: true, force: true });
+        }
+        await setupClient.query(
+          `INSERT INTO stock_snapshots (
+            snapshot_id, supplier_id, sku, source_message_id, source_version,
+            warehouse_id, unit, reported_quantity, submitted_at, status
+          ) VALUES (
+            'snap_legacy_pre_0009', 'sup_gvp_001', 'sku_tomato_roma_crate', 'msg_legacy_001', 'v1',
+            'wh_ndc_014', 'crates', 85, '2026-12-01T08:00:00Z', 'PENDING_RECEIPT'
+          )`,
+        );
+        await applyMigrations(setupClient, resolve('db/migrations'));
+      } finally {
+        setupClient.release();
+      }
+      const appPool: PostgresPoolLike & { connect: () => Promise<{ query: (sql: string, params?: unknown[]) => Promise<unknown>; release: () => void }> } = {
+        async query(sql: string, params?: unknown[]) {
+          const c = await rawPool.connect();
+          try {
+            await c.query(`SET search_path TO "${schemaName}"`);
+            return await c.query(sql, params);
+          } finally {
+            c.release();
+          }
+        },
+        async connect() {
+          const c = await rawPool.connect();
+          await c.query(`SET search_path TO "${schemaName}"`);
+          return {
+            query: (sql: string, params?: unknown[]) => c.query(sql, params),
+            release: () => c.release(),
+          };
+        },
+        async end() {},
+      };
+      try {
+        const legacyRes = (await appPool.query(
+          `SELECT snapshot_id, supplier_id, sku, source_message_id, reported_quantity, status, quality_reason_code, quality_assessed_at
+           FROM stock_snapshots WHERE snapshot_id = 'snap_legacy_pre_0009'`,
+        )) as { rows: Array<Record<string, unknown>> };
+        expect(legacyRes.rows).toHaveLength(1);
+        expect(legacyRes.rows[0]).toMatchObject({
+          snapshot_id: 'snap_legacy_pre_0009',
+          supplier_id: 'sup_gvp_001',
+          sku: 'sku_tomato_roma_crate',
+          source_message_id: 'msg_legacy_001',
+          reported_quantity: 85,
+          status: 'PENDING_RECEIPT',
+          quality_reason_code: 'NOT_ASSESSED',
+          quality_assessed_at: null,
+        });
+        const app = buildApp({
+          dbPool: appPool,
+          snapshotPolicy: { maxAgeMinutes: 1440 },
+          now: () => new Date('2026-12-09T11:05:00Z'),
+        });
+        apps.push(app);
+        const newPayload = {
+          ...validPayload,
+          sourceMessageId: 'msg_post_upgrade_001',
+          submittedAt: '2026-12-09T11:00:00Z',
+        };
+        const firstRes = await app.inject({
+          method: 'POST',
+          url: '/api/v1/stock-snapshots',
+          headers: { 'content-type': 'application/json', 'idempotency-key': 'idem_post_upgrade_001' },
+          payload: newPayload,
+        });
+        expect(firstRes.statusCode).toBe(201);
+        const created = firstRes.json();
+        expect(created.status).toBe('ACCEPTED_FOR_USE');
+        expect(created.qualityReasonCode).toBe('WITHIN_STALE_THRESHOLD');
+        expect(created.qualityAssessedAt).toBe('2026-12-09T11:05:00.000Z');
+        const retryRes = await app.inject({
+          method: 'POST',
+          url: '/api/v1/stock-snapshots',
+          headers: { 'content-type': 'application/json', 'idempotency-key': 'idem_post_upgrade_001' },
+          payload: newPayload,
+        });
+        expect(retryRes.statusCode).toBe(200);
+        expect(retryRes.json()).toEqual(created);
+      } finally {
+        const cleanupClient = await rawPool.connect().catch(() => null);
+        if (cleanupClient) {
+          await cleanupClient.query(`DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`).catch(() => {});
+          cleanupClient.release();
+        }
+        await rawPool.end();
+      }
+    },
+  );
+  it.skipIf(!livePgUrl)(
+    'installs table-scoped quality check constraints even when another schema has identically named constraints',
+    async () => {
+      const pgConfig = loadPostgresConnectionConfig({ DATABASE_URL: livePgUrl! });
+      const rawPool: Pool = createPostgresPool(pgConfig);
+      const decoySchema = `test_decoy_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const targetSchema = `test_scoped_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const setupClient = await rawPool.connect();
+      try {
+        await setupClient.query(`CREATE SCHEMA "${decoySchema}"`);
+        await setupClient.query(
+          `CREATE TABLE "${decoySchema}".unrelated_snapshots ( id INT PRIMARY KEY, CONSTRAINT chk_snapshots_quality_reason_code CHECK (id > 0), CONSTRAINT chk_snapshots_quality_status_reason_pair CHECK (id > 0), CONSTRAINT chk_snapshots_assessed_after_submitted CHECK (id > 0) )`,
+        );
+        await setupClient.query(`CREATE SCHEMA "${targetSchema}"`);
+        await setupClient.query(`SET search_path TO "${targetSchema}"`);
+        await applyMigrations(setupClient, resolve('db/migrations'));
+        const checkRes = (await setupClient.query(
+          `SELECT c.conname FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace WHERE n.nspname = $1 AND t.relname = 'stock_snapshots' AND c.conname IN ( 'chk_snapshots_quality_reason_code', 'chk_snapshots_quality_status_reason_pair', 'chk_snapshots_assessed_after_submitted' ) ORDER BY c.conname`,
+          [targetSchema],
+        )) as { rows: Array<{ conname: string }> };
+        expect(checkRes.rows.map((r) => r.conname)).toEqual([
+          'chk_snapshots_assessed_after_submitted',
+          'chk_snapshots_quality_reason_code',
+          'chk_snapshots_quality_status_reason_pair',
+        ]);
+        await expect(
+          setupClient.query(
+            `INSERT INTO stock_snapshots ( snapshot_id, supplier_id, sku, source_message_id, source_version, warehouse_id, unit, reported_quantity, submitted_at, status, quality_reason_code, quality_assessed_at ) VALUES ( 'snap_bad_pair', 'sup_gvp_001', 'sku_tomato_roma_crate', 'msg_bad_pair', 'v1', 'wh_ndc_014', 'crates', 10, '2026-12-09T11:00:00Z', 'ACCEPTED_FOR_USE', 'STALE_SNAPSHOT_SUBMISSION', '2026-12-09T11:01:00Z' )`,
+          ),
+        ).rejects.toMatchObject({ code: '23514' });
+        await expect(
+          setupClient.query(
+            `INSERT INTO stock_snapshots ( snapshot_id, supplier_id, sku, source_message_id, source_version, warehouse_id, unit, reported_quantity, submitted_at, status, quality_reason_code, quality_assessed_at ) VALUES ( 'snap_bad_ts', 'sup_gvp_001', 'sku_tomato_roma_crate', 'msg_bad_ts', 'v1', 'wh_ndc_014', 'crates', 10, '2026-12-09T11:00:00Z', 'ACCEPTED_FOR_USE', 'WITHIN_STALE_THRESHOLD', '2026-12-09T10:59:00Z' )`,
+          ),
+        ).rejects.toMatchObject({ code: '23514' });
+      } finally {
+        await setupClient.query(`DROP SCHEMA IF EXISTS "${targetSchema}" CASCADE`).catch(() => {});
+        await setupClient.query(`DROP SCHEMA IF EXISTS "${decoySchema}" CASCADE`).catch(() => {});
+        setupClient.release();
         await rawPool.end();
       }
     },

@@ -84,7 +84,7 @@ export const stockSnapshotResponseSchema = {
     reportedQuantity: { type: 'integer', minimum: 0 },
     submittedAt: { type: 'string', format: 'date-time' },
     status: { type: 'string', enum: ['ACCEPTED_FOR_USE', 'ACCEPTED_REVIEW_REQUIRED', 'PENDING_RECEIPT', 'RECONCILED'] },
-    qualityReasonCode: { type: 'string', enum: ['WITHIN_STALE_THRESHOLD', 'STALE_SNAPSHOT_SUBMISSION', 'ZERO_REPORTED_QUANTITY'] },
+    qualityReasonCode: { type: 'string', enum: ['WITHIN_STALE_THRESHOLD', 'STALE_SNAPSHOT_SUBMISSION', 'ZERO_REPORTED_QUANTITY', 'NOT_ASSESSED'] },
     qualityAssessedAt: { type: 'string', format: 'date-time' },
     persisted: { type: 'boolean' },
     persistenceMode: { type: 'string', enum: ['CONTRACT_PLACEHOLDER', 'POSTGRES'] },

@@ -82,7 +82,7 @@ describe('Stock snapshot ingestion workflow state table & failure diagnostics (/
         async end() {},
       };
       try {
-        const app = buildApp({ dbPool: appPool });
+        const app = buildApp({ dbPool: appPool, now: () => new Date('2026-12-14T12:00:00Z') });
         apps.push(app);
         const initialRes = (await appPool.query('SELECT COUNT(*)::int AS count FROM stock_snapshots')) as { rows: Array<{ count: number }> };
         const initialCount = Number(initialRes.rows[0].count);

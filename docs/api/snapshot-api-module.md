@@ -18,9 +18,11 @@ Each layer can be tested on its own: schemas by HTTP injection, the service with
 boundary, and the repository against a disposable test database.
 
 ## Current behaviour
-`POST /api/v1/stock-snapshots` validates its input and returns a placeholder response. Production
-stock processing is not part of this milestone; see `docs/api/v1-integration-contract.md` for the
-request and response fields.
+`POST /api/v1/stock-snapshots` validates incoming payloads, evaluates snapshot quality
+(`ACCEPTED_FOR_USE` vs. `ACCEPTED_REVIEW_REQUIRED` with `qualityReasonCode` and `qualityAssessedAt`),
+and persists both the immutable supplier-submitted evidence and service-generated audit fields in
+PostgreSQL (`persistenceMode: "POSTGRES"`). See `docs/api/v1-integration-contract.md` (Section 5)
+for full status definitions, reason codes, and field provenance rules.
 
 ## Repository hygiene
 The root `.gitignore` is committed and ignores dependencies, build output, environment files
