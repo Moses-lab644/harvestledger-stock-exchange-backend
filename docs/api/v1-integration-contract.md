@@ -151,7 +151,9 @@ curl -i -X POST http://localhost:3000/api/v1/stock-snapshots \
 # 4. Read back persisted snapshot -> GET /api/v1/stock-snapshots/<snapshotId> -> 200 OK
 ```
 ## 5. Snapshot Quality Assessment Outcomes & Field Provenance
-Every accepted stock snapshot is evaluated by `ExchangeApplicationService.assessSnapshotQuality` against the configured freshness threshold (`SNAPSHOT_MAX_AGE_MINUTES`, default `1440` minutes / 24 hours) and quantity rules before persistence.
+Every incoming stock snapshot is evaluated by `ExchangeApplicationService.assessSnapshotQuality` against two configurable temporal thresholds relative to the service assessment timestamp (`qualityAssessedAt`) and quantity rules before persistence:
+- **Maximum Age Threshold (`SNAPSHOT_MAX_AGE_MINUTES`, default `1440` minutes / 24 hours):** Defines stale data as `(qualityAssessedAt - submittedAt) > SNAPSHOT_MAX_AGE_MINUTES`. A snapshot **exactly on the threshold** (`qualityAssessedAt - submittedAt === SNAPSHOT_MAX_AGE_MINUTES`) is **current** (`ACCEPTED_FOR_USE`, `WITHIN_STALE_THRESHOLD`); any snapshot strictly older than the threshold is **stale** (`ACCEPTED_REVIEW_REQUIRED`, `STALE_SNAPSHOT_SUBMISSION`).
+- **Future Clock-Skew Tolerance (`SNAPSHOT_FUTURE_SKEW_MINUTES`, default `5` minutes):** Allows minor producer clock skew up to `SNAPSHOT_FUTURE_SKEW_MINUTES` ahead of `qualityAssessedAt` (classified as current with actual `qualityAssessedAt` retained). Snapshots whose `submittedAt` is further in the future (`submittedAt - qualityAssessedAt > SNAPSHOT_FUTURE_SKEW_MINUTES`) are rejected as future snapshot data with `422 Unprocessable Entity` (`UNPROCESSABLE_ENTITY`) before persistence.
 ### 5.1 Usable vs. Follow-Up Statuses (`status`)
 | Status | Category | Operational Meaning | When Assigned |
 | :--- | :--- | :--- | :--- |

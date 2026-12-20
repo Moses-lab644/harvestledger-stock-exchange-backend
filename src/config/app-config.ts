@@ -5,8 +5,8 @@ import {
 } from './database.js';
 export interface SnapshotQualityPolicyConfig {
   maxAgeMinutes: number;
+  maxFutureSkewMinutes?: number;
 }
-
 export interface AppConfig {
   environment: string;
   host: string;
@@ -19,6 +19,7 @@ export interface LoadAppConfigOptions {
 }
 const DEFAULT_PORT = 3000;
 export const DEFAULT_SNAPSHOT_MAX_AGE_MINUTES = 1440;
+export const DEFAULT_SNAPSHOT_FUTURE_SKEW_MINUTES = 5;
 const MIN_PORT = 1;
 const MAX_PORT = 65535;
 export function parseHttpPort(rawPort: string | undefined): number {
@@ -58,7 +59,26 @@ export function parseSnapshotMaxAgeMinutes(rawValue: string | undefined): number
   }
   return parsed;
 }
-
+export function parseSnapshotFutureSkewMinutes(rawValue: string | undefined): number {
+  if (rawValue === undefined || rawValue.trim() === '') {
+    return DEFAULT_SNAPSHOT_FUTURE_SKEW_MINUTES;
+  }
+  const trimmed = rawValue.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    throw new ConfigError(
+      'SNAPSHOT_FUTURE_SKEW_MINUTES must be a non-negative integer number of minutes.',
+      'SNAPSHOT_FUTURE_SKEW_MINUTES',
+    );
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isInteger(parsed) || parsed < 0) {
+    throw new ConfigError(
+      'SNAPSHOT_FUTURE_SKEW_MINUTES must be 0 or a positive integer number of minutes.',
+      'SNAPSHOT_FUTURE_SKEW_MINUTES',
+    );
+  }
+  return parsed;
+}
 function hasDatabaseEnv(env: NodeJS.ProcessEnv): boolean {
   return Boolean(
     env.DATABASE_URL?.trim() ||
@@ -79,11 +99,16 @@ export function loadAppConfig(
   const host = env.HOST?.trim() || '0.0.0.0';
   const shouldLoadDb = options.requireDatabase ?? hasDatabaseEnv(env);
   const maxAgeMinutes = parseSnapshotMaxAgeMinutes(env.SNAPSHOT_MAX_AGE_MINUTES);
+  const hasExplicitFutureSkew = env.SNAPSHOT_FUTURE_SKEW_MINUTES !== undefined && env.SNAPSHOT_FUTURE_SKEW_MINUTES.trim() !== '';
+  const maxFutureSkewMinutes = parseSnapshotFutureSkewMinutes(env.SNAPSHOT_FUTURE_SKEW_MINUTES);
   return {
     environment,
     host,
     port,
-    snapshotPolicy: { maxAgeMinutes },
+    snapshotPolicy: {
+      maxAgeMinutes,
+      ...(hasExplicitFutureSkew ? { maxFutureSkewMinutes } : {}),
+    },
     ...(shouldLoadDb ? { database: loadPostgresConnectionConfig(env) } : {}),
   };
 }

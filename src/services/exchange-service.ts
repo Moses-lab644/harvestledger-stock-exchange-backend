@@ -1,5 +1,14 @@
-import { DEFAULT_SNAPSHOT_MAX_AGE_MINUTES, SnapshotQualityPolicyConfig } from '../config/app-config.js';
-import { DependencyUnavailableAppError, NotFoundAppError, ValidationAppError } from '../errors/app-error.js';
+import {
+  DEFAULT_SNAPSHOT_FUTURE_SKEW_MINUTES,
+  DEFAULT_SNAPSHOT_MAX_AGE_MINUTES,
+  SnapshotQualityPolicyConfig,
+} from '../config/app-config.js';
+import {
+  DependencyUnavailableAppError,
+  NotFoundAppError,
+  UnprocessableDomainAppError,
+  ValidationAppError,
+} from '../errors/app-error.js';
 import {
   CreateStockSnapshotRecordInput,
   CreateWarehouseReceiptRecordInput,
@@ -26,6 +35,7 @@ export interface SnapshotQualityAssessment {
 export class ExchangeApplicationService {
   private readonly snapshotKeys = new InMemoryIdempotencyRegistry<StoredStockSnapshotRecord>();
   private readonly maxSnapshotAgeMinutes: number;
+  private readonly maxFutureSkewMinutes: number;
   private readonly now: () => Date;
   constructor(
     private readonly persistence: ExchangePersistenceBoundary,
@@ -33,12 +43,23 @@ export class ExchangeApplicationService {
   ) {
     this.maxSnapshotAgeMinutes =
       options.snapshotPolicy?.maxAgeMinutes ?? DEFAULT_SNAPSHOT_MAX_AGE_MINUTES;
+    this.maxFutureSkewMinutes =
+      options.snapshotPolicy?.maxFutureSkewMinutes ?? DEFAULT_SNAPSHOT_FUTURE_SKEW_MINUTES;
     this.now = options.now ?? (() => new Date());
   }
   assessSnapshotQuality(command: CreateStockSnapshotRecordInput): SnapshotQualityAssessment {
     const assessedAt = this.now();
     const qualityAssessedAt = assessedAt.toISOString();
     const submittedMs = Date.parse(command.submittedAt);
+    if (
+      Number.isFinite(submittedMs) &&
+      submittedMs - assessedAt.getTime() > this.maxFutureSkewMinutes * 60_000
+    ) {
+      throw new UnprocessableDomainAppError(
+        `Snapshot submittedAt (${command.submittedAt}) exceeds the maximum allowed future clock skew of ${this.maxFutureSkewMinutes} minute(s) relative to assessment time (${qualityAssessedAt})`,
+        'FUTURE_SNAPSHOT_TIMESTAMP',
+      );
+    }
     if (command.reportedQuantity === 0) {
       return {
         status: 'ACCEPTED_REVIEW_REQUIRED',
