@@ -203,12 +203,18 @@ export class PostgresExchangePersistence implements ExchangePersistenceBoundary 
           return { record: stored, replayed: true };
         }
       }
+      if (!input.status || !input.qualityReasonCode || input.qualityReasonCode === 'NOT_ASSESSED' || !input.qualityAssessedAt) {
+        throw new UnprocessableDomainAppError(
+          'Stock snapshot persistence requires a completed quality assessment (status, qualityReasonCode, and qualityAssessedAt)',
+          'chk_snapshots_quality_status_reason_pair',
+        );
+      }
       const snapshotId = `snap_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
       const ins = await client.query(
         `INSERT INTO stock_snapshots (snapshot_id, supplier_id, sku, source_message_id, source_version, warehouse_id, unit, reported_quantity, submitted_at, status, quality_reason_code, quality_assessed_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz, $10, $11, $12::timestamptz)
          RETURNING snapshot_id, supplier_id, sku, source_message_id, source_version, warehouse_id, unit, reported_quantity, submitted_at, status, quality_reason_code, quality_assessed_at, created_at, updated_at`,
-        [snapshotId, input.supplierId, input.sku, input.sourceMessageId, input.sourceVersion, input.warehouseId, input.unit, input.reportedQuantity, input.submittedAt, input.status ?? 'ACCEPTED_FOR_USE', input.qualityReasonCode ?? 'NOT_ASSESSED', input.qualityAssessedAt ?? null],
+        [snapshotId, input.supplierId, input.sku, input.sourceMessageId, input.sourceVersion, input.warehouseId, input.unit, input.reportedQuantity, input.submittedAt, input.status, input.qualityReasonCode, input.qualityAssessedAt],
       );
       const row = ins.rows?.[0];
       if (!row) throw new Error('Failed to insert stock_snapshots row');

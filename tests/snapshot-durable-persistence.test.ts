@@ -450,6 +450,25 @@ describe('Durable stock snapshot persistence and cross-process idempotency again
             `INSERT INTO stock_snapshots ( snapshot_id, supplier_id, sku, source_message_id, source_version, warehouse_id, unit, reported_quantity, submitted_at, status, quality_reason_code, quality_assessed_at ) VALUES ( 'snap_clock_skew_db', 'sup_gvp_001', 'sku_tomato_roma_crate', 'msg_clock_skew_db', 'v1', 'wh_ndc_014', 'crates', 10, '2026-12-09T11:02:00Z', 'ACCEPTED_FOR_USE', 'WITHIN_STALE_THRESHOLD', '2026-12-09T11:00:00Z' )`,
           ),
         ).resolves.toBeDefined();
+        // Reject storing ACCEPTED_FOR_USE without a real quality assessment reason and timestamp (both at DB and repository levels)
+        await expect(
+          setupClient.query(
+            `INSERT INTO stock_snapshots ( snapshot_id, supplier_id, sku, source_message_id, source_version, warehouse_id, unit, reported_quantity, submitted_at, status ) VALUES ( 'snap_unassessed_usable_db', 'sup_gvp_001', 'sku_tomato_roma_crate', 'msg_unassessed_usable_db', 'v1', 'wh_ndc_014', 'crates', 10, '2026-12-09T11:00:00Z', 'ACCEPTED_FOR_USE' )`,
+          ),
+        ).rejects.toMatchObject({ code: '23514' });
+        const { PostgresExchangePersistence } = await import('../src/persistence/exchange-repository.js');
+        const directRepo = new PostgresExchangePersistence({
+          query: async (sql: string, params?: unknown[]) => {
+            await setupClient.query(`SET search_path TO "${targetSchema}"`);
+            return setupClient.query(sql, params);
+          },
+        });
+        await expect(
+          directRepo.snapshots.saveSnapshot({
+            ...validPayload,
+            sourceMessageId: 'msg_unassessed_repo',
+          }),
+        ).rejects.toMatchObject({ statusCode: 422, message: 'chk_snapshots_quality_status_reason_pair' });
       } finally {
         await setupClient.query(`DROP SCHEMA IF EXISTS "${targetSchema}" CASCADE`).catch(() => {});
         await setupClient.query(`DROP SCHEMA IF EXISTS "${decoySchema}" CASCADE`).catch(() => {});
