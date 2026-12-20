@@ -37,12 +37,8 @@ export class ExchangeApplicationService {
   }
   assessSnapshotQuality(command: CreateStockSnapshotRecordInput): SnapshotQualityAssessment {
     const assessedAt = this.now();
+    const qualityAssessedAt = assessedAt.toISOString();
     const submittedMs = Date.parse(command.submittedAt);
-    const effectiveAssessedDate =
-      Number.isFinite(submittedMs) && assessedAt.getTime() < submittedMs
-        ? new Date(submittedMs)
-        : assessedAt;
-    const qualityAssessedAt = effectiveAssessedDate.toISOString();
     if (command.reportedQuantity === 0) {
       return {
         status: 'ACCEPTED_REVIEW_REQUIRED',
@@ -52,7 +48,7 @@ export class ExchangeApplicationService {
     }
     if (
       Number.isFinite(submittedMs) &&
-      effectiveAssessedDate.getTime() - submittedMs > this.maxSnapshotAgeMinutes * 60_000
+      assessedAt.getTime() - submittedMs > this.maxSnapshotAgeMinutes * 60_000
     ) {
       return {
         status: 'ACCEPTED_REVIEW_REQUIRED',

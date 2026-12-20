@@ -380,6 +380,32 @@ describe('Durable stock snapshot persistence and cross-process idempotency again
         });
         expect(retryRes.statusCode).toBe(200);
         expect(retryRes.json()).toEqual(created);
+        // 3. Supplier timestamp slightly ahead of service clock records actual assessment timestamp without altering submittedAt
+        const skewedPayload = {
+          ...validPayload,
+          sourceMessageId: 'msg_clock_skew_001',
+          submittedAt: '2026-12-09T11:06:30.000Z',
+        };
+        const skewRes = await app.inject({
+          method: 'POST',
+          url: '/api/v1/stock-snapshots',
+          headers: { 'content-type': 'application/json', 'idempotency-key': 'idem_clock_skew_001' },
+          payload: skewedPayload,
+        });
+        expect(skewRes.statusCode).toBe(201);
+        const skewCreated = skewRes.json();
+        expect(skewCreated.status).toBe('ACCEPTED_FOR_USE');
+        expect(skewCreated.qualityReasonCode).toBe('WITHIN_STALE_THRESHOLD');
+        expect(skewCreated.submittedAt).toBe('2026-12-09T11:06:30.000Z');
+        expect(skewCreated.qualityAssessedAt).toBe('2026-12-09T11:05:00.000Z');
+        const skewRetryRes = await app.inject({
+          method: 'POST',
+          url: '/api/v1/stock-snapshots',
+          headers: { 'content-type': 'application/json', 'idempotency-key': 'idem_clock_skew_001' },
+          payload: skewedPayload,
+        });
+        expect(skewRetryRes.statusCode).toBe(200);
+        expect(skewRetryRes.json()).toEqual(skewCreated);
       } finally {
         const cleanupClient = await rawPool.connect().catch(() => null);
         if (cleanupClient) {
@@ -401,17 +427,16 @@ describe('Durable stock snapshot persistence and cross-process idempotency again
       try {
         await setupClient.query(`CREATE SCHEMA "${decoySchema}"`);
         await setupClient.query(
-          `CREATE TABLE "${decoySchema}".unrelated_snapshots ( id INT PRIMARY KEY, CONSTRAINT chk_snapshots_quality_reason_code CHECK (id > 0), CONSTRAINT chk_snapshots_quality_status_reason_pair CHECK (id > 0), CONSTRAINT chk_snapshots_assessed_after_submitted CHECK (id > 0) )`,
+          `CREATE TABLE "${decoySchema}".unrelated_snapshots ( id INT PRIMARY KEY, CONSTRAINT chk_snapshots_quality_reason_code CHECK (id > 0), CONSTRAINT chk_snapshots_quality_status_reason_pair CHECK (id > 0) )`,
         );
         await setupClient.query(`CREATE SCHEMA "${targetSchema}"`);
         await setupClient.query(`SET search_path TO "${targetSchema}"`);
         await applyMigrations(setupClient, resolve('db/migrations'));
         const checkRes = (await setupClient.query(
-          `SELECT c.conname FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace WHERE n.nspname = $1 AND t.relname = 'stock_snapshots' AND c.conname IN ( 'chk_snapshots_quality_reason_code', 'chk_snapshots_quality_status_reason_pair', 'chk_snapshots_assessed_after_submitted' ) ORDER BY c.conname`,
+          `SELECT c.conname FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace WHERE n.nspname = $1 AND t.relname = 'stock_snapshots' AND c.conname IN ( 'chk_snapshots_quality_reason_code', 'chk_snapshots_quality_status_reason_pair' ) ORDER BY c.conname`,
           [targetSchema],
         )) as { rows: Array<{ conname: string }> };
         expect(checkRes.rows.map((r) => r.conname)).toEqual([
-          'chk_snapshots_assessed_after_submitted',
           'chk_snapshots_quality_reason_code',
           'chk_snapshots_quality_status_reason_pair',
         ]);
@@ -422,9 +447,9 @@ describe('Durable stock snapshot persistence and cross-process idempotency again
         ).rejects.toMatchObject({ code: '23514' });
         await expect(
           setupClient.query(
-            `INSERT INTO stock_snapshots ( snapshot_id, supplier_id, sku, source_message_id, source_version, warehouse_id, unit, reported_quantity, submitted_at, status, quality_reason_code, quality_assessed_at ) VALUES ( 'snap_bad_ts', 'sup_gvp_001', 'sku_tomato_roma_crate', 'msg_bad_ts', 'v1', 'wh_ndc_014', 'crates', 10, '2026-12-09T11:00:00Z', 'ACCEPTED_FOR_USE', 'WITHIN_STALE_THRESHOLD', '2026-12-09T10:59:00Z' )`,
+            `INSERT INTO stock_snapshots ( snapshot_id, supplier_id, sku, source_message_id, source_version, warehouse_id, unit, reported_quantity, submitted_at, status, quality_reason_code, quality_assessed_at ) VALUES ( 'snap_clock_skew_db', 'sup_gvp_001', 'sku_tomato_roma_crate', 'msg_clock_skew_db', 'v1', 'wh_ndc_014', 'crates', 10, '2026-12-09T11:02:00Z', 'ACCEPTED_FOR_USE', 'WITHIN_STALE_THRESHOLD', '2026-12-09T11:00:00Z' )`,
           ),
-        ).rejects.toMatchObject({ code: '23514' });
+        ).resolves.toBeDefined();
       } finally {
         await setupClient.query(`DROP SCHEMA IF EXISTS "${targetSchema}" CASCADE`).catch(() => {});
         await setupClient.query(`DROP SCHEMA IF EXISTS "${decoySchema}" CASCADE`).catch(() => {});
