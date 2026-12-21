@@ -46,6 +46,7 @@ describe('End-to-End Schema Plan & PostgreSQL Migration Verification', () => {
       '0007_warehouses_and_traceable_references',
       '0008_snapshot_audit_and_constraints',
       '0009_snapshot_quality_statuses',
+      '0010_future_snapshot_quality_reason',
         ]);
         const secondMigrateOut = execFileSync(npmCmd, ['run', 'db:migrate'], {
           cwd: process.cwd(),

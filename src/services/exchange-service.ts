@@ -6,7 +6,6 @@ import {
 import {
   DependencyUnavailableAppError,
   NotFoundAppError,
-  UnprocessableDomainAppError,
   ValidationAppError,
 } from '../errors/app-error.js';
 import {
@@ -55,15 +54,9 @@ export class ExchangeApplicationService {
       Number.isFinite(submittedMs) &&
       submittedMs - assessedAt.getTime() > this.maxFutureSkewMinutes * 60_000
     ) {
-      throw new UnprocessableDomainAppError(
-        `Snapshot submittedAt (${command.submittedAt}) exceeds the maximum allowed future clock skew of ${this.maxFutureSkewMinutes} minute(s) relative to assessment time (${qualityAssessedAt})`,
-        'FUTURE_SNAPSHOT_TIMESTAMP',
-      );
-    }
-    if (command.reportedQuantity === 0) {
       return {
         status: 'ACCEPTED_REVIEW_REQUIRED',
-        qualityReasonCode: 'ZERO_REPORTED_QUANTITY',
+        qualityReasonCode: 'FUTURE_SNAPSHOT_TIMESTAMP',
         qualityAssessedAt,
       };
     }
@@ -74,6 +67,13 @@ export class ExchangeApplicationService {
       return {
         status: 'ACCEPTED_REVIEW_REQUIRED',
         qualityReasonCode: 'STALE_SNAPSHOT_SUBMISSION',
+        qualityAssessedAt,
+      };
+    }
+    if (command.reportedQuantity === 0) {
+      return {
+        status: 'ACCEPTED_REVIEW_REQUIRED',
+        qualityReasonCode: 'ZERO_REPORTED_QUANTITY',
         qualityAssessedAt,
       };
     }

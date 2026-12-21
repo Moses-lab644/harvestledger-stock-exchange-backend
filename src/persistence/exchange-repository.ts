@@ -7,6 +7,7 @@ export type SnapshotQualityReasonCode =
   | 'WITHIN_STALE_THRESHOLD'
   | 'STALE_SNAPSHOT_SUBMISSION'
   | 'ZERO_REPORTED_QUANTITY'
+  | 'FUTURE_SNAPSHOT_TIMESTAMP'
   | 'NOT_ASSESSED';
 export interface CreateStockSnapshotRecordInput {
   idempotencyKey?: string;

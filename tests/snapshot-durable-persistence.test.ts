@@ -218,15 +218,19 @@ describe('Durable stock snapshot persistence and cross-process idempotency again
         });
         expect(getOtherRes.statusCode).toBe(200);
         expect(getOtherRes.json().sourceMessageId).toBe(validPayload.sourceMessageId);
-        // 3e. Future submittedAt violates chk_snapshots_created_after_submitted (23514 -> 422 UNPROCESSABLE_ENTITY)
+        // 3e. Excessively future submittedAt is accepted for follow-up review (ACCEPTED_REVIEW_REQUIRED / FUTURE_SNAPSHOT_TIMESTAMP)
         const futureSubmittedRes = await app2.inject({
           method: 'POST',
           url: '/api/v1/stock-snapshots',
           headers: { 'content-type': 'application/json', 'idempotency-key': 'idem_live_pg_future_ts' },
           payload: { ...validPayload, sourceMessageId: 'msg_live_pg_future_ts', submittedAt: '2099-01-01T00:00:00Z' },
         });
-        expect(futureSubmittedRes.statusCode).toBe(422);
-        expect(futureSubmittedRes.json().error.code).toBe('UNPROCESSABLE_ENTITY');
+        expect(futureSubmittedRes.statusCode).toBe(201);
+        expect(futureSubmittedRes.json()).toMatchObject({
+          status: 'ACCEPTED_REVIEW_REQUIRED',
+          qualityReasonCode: 'FUTURE_SNAPSHOT_TIMESTAMP',
+          submittedAt: '2099-01-01T00:00:00.000Z',
+        });
         const colsRes = (await appPool.query(
           `SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'stock_snapshots' ORDER BY column_name`,
           [schemaName],
@@ -269,7 +273,7 @@ describe('Durable stock snapshot persistence and cross-process idempotency again
 
         // 4. Confirm exactly 2 new snapshot rows were created in PostgreSQL (sup_gvp_001 + sup_sun_002)
         const afterCountRes = (await appPool.query('SELECT COUNT(*)::int AS count FROM stock_snapshots')) as { rows: Array<{ count: number }> };
-        expect(Number(afterCountRes.rows[0].count)).toBe(initialCount + 2);
+        expect(Number(afterCountRes.rows[0].count)).toBe(initialCount + 3);
       } finally {
         const cleanupClient = await rawPool.connect().catch(() => null);
         if (cleanupClient) {
@@ -293,7 +297,7 @@ describe('Durable stock snapshot persistence and cross-process idempotency again
         await setupClient.query(`SET search_path TO "${schemaName}"`);
         const pre0009Dir = await mkdtemp(join(tmpdir(), 'hl-pre0009-'));
         try {
-          const allFiles = (await readdir(resolve('db/migrations'))).filter((f) => f.endsWith('.sql') && !f.startsWith('0009_'));
+          const allFiles = (await readdir(resolve('db/migrations'))).filter((f) => f.endsWith('.sql') && !f.startsWith('0009_') && !f.startsWith('0010_'));
           for (const f of allFiles) {
             await copyFile(join(resolve('db/migrations'), f), join(pre0009Dir, f));
           }

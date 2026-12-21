@@ -151,26 +151,35 @@ curl -i -X POST http://localhost:3000/api/v1/stock-snapshots \
 # 4. Read back persisted snapshot -> GET /api/v1/stock-snapshots/<snapshotId> -> 200 OK
 ```
 ## 5. Snapshot Quality Assessment Outcomes & Field Provenance
-Every incoming stock snapshot is evaluated by `ExchangeApplicationService.assessSnapshotQuality` against two configurable temporal thresholds relative to the service assessment timestamp (`qualityAssessedAt`) and quantity rules before persistence:
-- **Maximum Age Threshold (`SNAPSHOT_MAX_AGE_MINUTES`, default `1440` minutes / 24 hours):** Defines stale data as `(qualityAssessedAt - submittedAt) > SNAPSHOT_MAX_AGE_MINUTES`. A snapshot **exactly on the threshold** (`qualityAssessedAt - submittedAt === SNAPSHOT_MAX_AGE_MINUTES`) is **current** (`ACCEPTED_FOR_USE`, `WITHIN_STALE_THRESHOLD`); any snapshot strictly older than the threshold is **stale** (`ACCEPTED_REVIEW_REQUIRED`, `STALE_SNAPSHOT_SUBMISSION`).
-- **Future Clock-Skew Tolerance (`SNAPSHOT_FUTURE_SKEW_MINUTES`, default `5` minutes):** Allows minor producer clock skew up to `SNAPSHOT_FUTURE_SKEW_MINUTES` ahead of `qualityAssessedAt` (classified as current with actual `qualityAssessedAt` retained). Snapshots whose `submittedAt` is further in the future (`submittedAt - qualityAssessedAt > SNAPSHOT_FUTURE_SKEW_MINUTES`) are rejected as future snapshot data with `422 Unprocessable Entity` (`UNPROCESSABLE_ENTITY`) before persistence.
-### 5.1 Usable vs. Follow-Up Statuses (`status`)
+Every incoming stock snapshot is evaluated by `ExchangeApplicationService.assessSnapshotQuality` against configurable temporal thresholds relative to the service assessment timestamp (`qualityAssessedAt`) and quantity rules before persistence.
+### 5.1 Rule Precedence & Temporal Boundaries
+When multiple quality conditions apply simultaneously, rules are evaluated in the following explicit precedence order:
+1. **Future Snapshot Timestamp (`submittedAt - qualityAssessedAt > SNAPSHOT_FUTURE_SKEW_MINUTES`):** Assigned `ACCEPTED_REVIEW_REQUIRED` with `qualityReasonCode: "FUTURE_SNAPSHOT_TIMESTAMP"`. Snapshots within the clock-skew allowance (`0 <= submittedAt - qualityAssessedAt <= SNAPSHOT_FUTURE_SKEW_MINUTES`) proceed to the remaining checks with the actual `qualityAssessedAt` retained and `submittedAt` unmodified.
+2. **Stale Snapshot Submission (`qualityAssessedAt - submittedAt > SNAPSHOT_MAX_AGE_MINUTES`):** Evaluated **before** zero-quantity checks so an old zero-stock submission is still flagged as stale (`ACCEPTED_REVIEW_REQUIRED` with `qualityReasonCode: "STALE_SNAPSHOT_SUBMISSION"`). A snapshot **exactly on the threshold** (`qualityAssessedAt - submittedAt === SNAPSHOT_MAX_AGE_MINUTES`) is **current**.
+3. **Zero Reported Quantity (`reportedQuantity === 0`):** Assigned `ACCEPTED_REVIEW_REQUIRED` with `qualityReasonCode: "ZERO_REPORTED_QUANTITY"`.
+4. **Current & Positive Quantity (`reportedQuantity >= 1` within thresholds):** Assigned `ACCEPTED_FOR_USE` with `qualityReasonCode: "WITHIN_STALE_THRESHOLD"`.
+### 5.2 Configured Thresholds & Operational Trade-Offs (Synthetic Daily Feed)
+| Setting | Default | Why It Fits the Synthetic Daily Feed | Stricter Setting Trade-Off | More Tolerant Setting Trade-Off |
+| :--- | :--- | :--- | :--- | :--- |
+| **`SNAPSHOT_MAX_AGE_MINUTES`** | `1440` (24 hours) | Suppliers in the synthetic daily feed publish once per 24-hour cycle; a 1,440-minute window keeps an entire daily batch usable until the next scheduled report arrives. | Detects delayed feeds sooner, but increases false-positive operator review volume whenever a daily batch is delayed by routine transit or ERP scheduling jitter. | Reduces operator follow-up queue noise, but risks downstream allocation and planning decisions relying on yesterday's outdated inventory counts. |
+| **`SNAPSHOT_FUTURE_SKEW_MINUTES`** | `5` (5 minutes) | Absorbs minor NTP drift and serialization delays across distributed supplier ERPs without flagging normal traffic, while catching misconfigured timezones or clock jumps. | Catches clock drift earlier, but routes healthy submissions from slightly fast supplier clocks into manual review unnecessarily. | Avoids review noise from larger clock offsets, but allows badly skewed or erroneous future timestamps to enter immediate operational use unreviewed. |
+### 5.3 Usable vs. Follow-Up Statuses (`status`)
 | Status | Category | Operational Meaning | When Assigned |
 | :--- | :--- | :--- | :--- |
-| **`ACCEPTED_FOR_USE`** | **Usable** | Snapshot passed intake validation and quality checks; downstream planning, allocation, and reconciliation workflows may consume it immediately. | `reportedQuantity > 0` and `(qualityAssessedAt - submittedAt) <= SNAPSHOT_MAX_AGE_MINUTES`. |
-| **`ACCEPTED_REVIEW_REQUIRED`** | **Follow-Up Required** | Snapshot is durably accepted for traceability and auditability, but flagged for operator review before operational use. | `reportedQuantity === 0` or `(qualityAssessedAt - submittedAt) > SNAPSHOT_MAX_AGE_MINUTES`. |
-| **`PENDING_RECEIPT`** | **Lifecycle (In-Flight)** | Snapshot is awaiting physical warehouse receipt matching. | Assigned when transitioning into receipt matching workflows. |
+| **`ACCEPTED_FOR_USE`** | **Usable** | Snapshot passed intake validation and quality checks; downstream planning, allocation, and reconciliation workflows may consume it immediately. | `reportedQuantity > 0`, within `SNAPSHOT_MAX_AGE_MINUTES`, and not beyond `SNAPSHOT_FUTURE_SKEW_MINUTES`. |
+| **`ACCEPTED_REVIEW_REQUIRED`** | **Follow-Up Required** | Snapshot is durably accepted for traceability and auditability, but flagged for operator follow-up before operational use. | Future timestamp beyond `SNAPSHOT_FUTURE_SKEW_MINUTES`, stale timestamp beyond `SNAPSHOT_MAX_AGE_MINUTES`, or `reportedQuantity === 0`. |
+| **`PENDING_RECEIPT`** | **Lifecycle (In-Flight)** | Snapshot is awaiting physical warehouse receipt matching. | Assigned when transitioning into receipt matching workflows or for unassessed legacy records. |
 | **`RECONCILED`** | **Lifecycle (Closed)** | Snapshot has been matched and reconciled against a recorded warehouse receipt. | Assigned once reconciliation completes. |
-### 5.2 Quality Reason Codes (`qualityReasonCode`) & Assessment Timestamp (`qualityAssessedAt`)
+### 5.4 Quality Reason Codes (`qualityReasonCode`) & Assessment Timestamp (`qualityAssessedAt`)
 | `qualityReasonCode` | Paired `status` | Meaning & Assignment Rule |
 | :--- | :--- | :--- |
-| **`WITHIN_STALE_THRESHOLD`** | `ACCEPTED_FOR_USE` | Reported quantity is positive (`>= 1`) and the submission age at assessment time is within `SNAPSHOT_MAX_AGE_MINUTES`. |
-| **`ZERO_REPORTED_QUANTITY`** | `ACCEPTED_REVIEW_REQUIRED` | Supplier reported `reportedQuantity = 0` (evaluated first so zero-stock notices always trigger operator review). |
-| **`STALE_SNAPSHOT_SUBMISSION`** | `ACCEPTED_REVIEW_REQUIRED` | Submission age (`qualityAssessedAt - submittedAt`) exceeded `SNAPSHOT_MAX_AGE_MINUTES` at intake. |
-| **`NOT_ASSESSED`** | `PENDING_RECEIPT` / `RECONCILED` (legacy rows) | Assigned during migration `0009` backfill to pre-existing historical rows that were ingested before quality assessment existed (`qualityAssessedAt` remains `null`). |
-- **How `qualityAssessedAt` is generated:** Generated directly from the application service clock in UTC (`new Date().toISOString()`) at the exact moment intake quality assessment occurs. Because `submittedAt` comes from the supplier's clock and `qualityAssessedAt` comes from the service's clock, `qualityAssessedAt` is never altered or clamped when a supplier timestamp is slightly ahead—both the actual service assessment timestamp and the unmodified supplier `submittedAt` are stored as separate audit facts. Pre-migration historical rows backfilled with `NOT_ASSESSED` keep `quality_assessed_at = NULL` rather than fabricating an assessment timestamp.
-### 5.3 Supplier-Reported Source Evidence vs. Service-Generated Audit Fields
-To preserve audit integrity, supplier-submitted payload values are stored verbatim and never overwritten during quality assessment or migration backfills:
+| **`WITHIN_STALE_THRESHOLD`** | `ACCEPTED_FOR_USE` | Reported quantity is positive (`>= 1`), submission age is `<= SNAPSHOT_MAX_AGE_MINUTES`, and future skew is `<= SNAPSHOT_FUTURE_SKEW_MINUTES`. |
+| **`FUTURE_SNAPSHOT_TIMESTAMP`** | `ACCEPTED_REVIEW_REQUIRED` | `submittedAt` exceeds `qualityAssessedAt` by more than `SNAPSHOT_FUTURE_SKEW_MINUTES`. |
+| **`STALE_SNAPSHOT_SUBMISSION`** | `ACCEPTED_REVIEW_REQUIRED` | Submission age (`qualityAssessedAt - submittedAt`) exceeds `SNAPSHOT_MAX_AGE_MINUTES` (takes precedence over `ZERO_REPORTED_QUANTITY`). |
+| **`ZERO_REPORTED_QUANTITY`** | `ACCEPTED_REVIEW_REQUIRED` | Supplier reported `reportedQuantity = 0` on a non-future, non-stale submission. |
+| **`NOT_ASSESSED`** | `PENDING_RECEIPT` / `RECONCILED` (legacy rows) | Assigned during migration `0009` backfill to pre-existing historical rows ingested before quality assessment existed (`qualityAssessedAt` remains `null`). |
+- **How `qualityAssessedAt` is generated:** Generated directly from the application service clock in UTC (`new Date().toISOString()`) at intake quality assessment time. Both `qualityAssessedAt` and the supplier's unmodified `submittedAt` are stored as separate audit facts. Pre-migration historical rows backfilled with `NOT_ASSESSED` keep `quality_assessed_at = NULL`.
+### 5.5 Supplier-Reported Source Evidence vs. Service-Generated Audit Fields
 | Provenance | Fields (`API` / `stock_snapshots` column) | Mutability & Ownership |
 | :--- | :--- | :--- |
 | **Supplier-Reported Evidence** | `sourceMessageId` (`source_message_id`), `sourceVersion` (`source_version`), `supplierId` (`supplier_id`), `warehouseId` (`warehouse_id`), `sku`, `unit`, `reportedQuantity` (`reported_quantity`), `submittedAt` (`submitted_at`) | Supplied by the producer ERP/integration; stored unmodified as immutable source evidence. |

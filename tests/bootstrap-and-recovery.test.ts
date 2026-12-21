@@ -28,6 +28,7 @@ describe('Fresh-Database Bootstrap Verification & Migration Fault Recovery', () 
       '0006_schema_migrations_ledger_baseline', '0007_warehouses_and_traceable_references',
       '0008_snapshot_audit_and_constraints',
       '0009_snapshot_quality_statuses',
+      '0010_future_snapshot_quality_reason',
     ]);
     expect(report.appliedCount).toBe(9);
     expect(report.pendingCount).toBe(0);
@@ -52,7 +53,7 @@ describe('Fresh-Database Bootstrap Verification & Migration Fault Recovery', () 
     const tempDir = mkdtempSync(join(tmpdir(), 'hl-fault-recovery-'));
     try {
       cpSync(resolve(process.cwd(), 'db/migrations'), tempDir, { recursive: true });
-      const invalidMigrationPath = join(tempDir, '0010_invalid_schema_fault.sql');
+      const invalidMigrationPath = join(tempDir, '0011_invalid_schema_fault.sql');
       writeFileSync(invalidMigrationPath, 'ALTER TABLE non_existent_harvest_table ADD COLUMN broken_col INT NOT NULL;\n', 'utf8');
       await client.connect();
       try {
@@ -61,17 +62,17 @@ describe('Fresh-Database Bootstrap Verification & Migration Fault Recovery', () 
         try { await applyMigrations(client, tempDir); } catch (err) {
           capturedErrorMessage = err instanceof Error ? err.message : String(err);
         }
-        expect(capturedErrorMessage).toContain("Migration '0010_invalid_schema_fault' failed");
+        expect(capturedErrorMessage).toContain("Migration '0011_invalid_schema_fault' failed");
         expect(capturedErrorMessage).toMatch(/non_existent_harvest_table/i);
         expect(capturedErrorMessage).not.toContain(testPassword);
         expect(capturedErrorMessage).not.toContain(config.connectionString);
         const statusAfterFault = await getMigrationStatus(client, tempDir);
-        expect(statusAfterFault.applied).toHaveLength(9);
-        expect(statusAfterFault.pending).toEqual(['0010_invalid_schema_fault']);
+        expect(statusAfterFault.applied).toHaveLength(10);
+        expect(statusAfterFault.pending).toEqual(['0011_invalid_schema_fault']);
         rmSync(invalidMigrationPath, { force: true });
         const recoveryRes = await applyMigrations(client, tempDir);
         expect(recoveryRes.newlyApplied).toEqual([]);
-        expect(recoveryRes.alreadyApplied).toHaveLength(9);
+        expect(recoveryRes.alreadyApplied).toHaveLength(10);
         const recoveredSeed = await seedTraceableReferenceData(client);
         const recoveredReport = await verifyBootstrappedDatabase(client, config, tempDir, recoveryRes.newlyApplied, recoveredSeed);
         expect(recoveredReport.appliedCount).toBe(9);

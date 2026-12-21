@@ -26,6 +26,7 @@ describe('Forward-Only SQL Migration Workflow & Initial Schema Baseline', () => 
       '0007_warehouses_and_traceable_references',
       '0008_snapshot_audit_and_constraints',
       '0009_snapshot_quality_statuses',
+      '0010_future_snapshot_quality_reason',
     ]);
   });
   it('defines suppliers and products in 0001_initial_schema.sql and schema_migrations in 0006 + runner', () => {
@@ -94,6 +95,7 @@ describe('Forward-Only SQL Migration Workflow & Initial Schema Baseline', () => 
       '0007_warehouses_and_traceable_references',
       '0008_snapshot_audit_and_constraints',
       '0009_snapshot_quality_statuses',
+      '0010_future_snapshot_quality_reason',
     ]);
     expect(insertedVersions).not.toContain('0001_initial_schema');
     const tempDir = mkdtempSync(join(tmpdir(), 'hl-mig-strict-'));
@@ -188,7 +190,7 @@ describe('Forward-Only SQL Migration Workflow & Initial Schema Baseline', () => 
       await verifyClient.connect();
       try {
         const status = await getMigrationStatus(verifyClient, migrationsDir);
-        expect(status.applied).toHaveLength(9);
+        expect(status.applied).toHaveLength(10);
         expect(status.pending).toEqual([]);
         expect(status.applied[0]?.version).toBe('0001_initial_schema');
         const suppliers = await verifyClient.query(
